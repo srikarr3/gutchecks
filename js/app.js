@@ -50,7 +50,9 @@ const modalRoot = document.getElementById('modal-root');
 
 let activeCleanup = null;
 let countdownInterval = null;
-let currentRoute = { view: 'home', gameId: null, mode: 'daily' };
+let currentRoute = { view: 'home', gameId: null, mode: 'classic' };
+let savedHomeScrollY = 0;
+let hasHomeHistory = false;
 
 function resolveTheme(state) {
   if (state.settings.theme === 'light' || state.settings.theme === 'dark') {
@@ -726,24 +728,55 @@ function renderHome() {
     insights,
   ].filter(Boolean);
   appEl.append(...homeNodes);
+  hasHomeHistory = true;
+  if (savedHomeScrollY > 0) {
+    const targetY = savedHomeScrollY;
+    savedHomeScrollY = 0;
+    requestAnimationFrame(() => window.scrollTo({ top: targetY, behavior: 'instant' }));
+  }
 }
 
-function openSprint(challenge = null) {
+function goBackHome() {
+  if (modalRoot.innerHTML !== '') {
+    modalRoot.innerHTML = '';
+  }
+  if (hasHomeHistory && window.history.state && window.history.state.view !== 'home') {
+    window.history.back();
+    return;
+  }
+  const baseUrl = `${window.location.pathname}${window.location.search}`;
+  window.history.replaceState({ view: 'home' }, '', baseUrl);
+  renderHome();
+}
+
+function openSprint(challenge = null, { fromPopstate = false } = {}) {
   if (activeCleanup) {
     activeCleanup();
     activeCleanup = null;
   }
   clearCountdown();
+  if (currentRoute.view === 'home') {
+    savedHomeScrollY = window.scrollY;
+  }
+  if (!fromPopstate) {
+    const stateObj = { view: 'sprint' };
+    if (currentRoute.view === 'home') {
+      window.history.pushState(stateObj, '', '#sprint');
+    } else {
+      window.history.replaceState(stateObj, '', '#sprint');
+    }
+  }
   currentRoute = { view: 'sprint', gameId: 'sprint', mode: 'sprint' };
+  window.scrollTo({ top: 0, behavior: 'instant' });
   activeCleanup = mountGutSprint({
     container: appEl,
     challenge,
-    onBackHome: renderHome,
+    onBackHome: goBackHome,
     onShareFallback: openShareFallbackModal,
   });
 }
 
-function openGame(gameId, rawMode = 'classic', challenge = null, { quietToast = false } = {}) {
+function openGame(gameId, rawMode = 'classic', challenge = null, { quietToast = false, fromPopstate = false } = {}) {
   const mode = rawMode === 'daily' ? 'classic' : rawMode;
   if (activeCleanup) {
     activeCleanup();
@@ -754,11 +787,25 @@ function openGame(gameId, rawMode = 'classic', challenge = null, { quietToast = 
   const meta = getGameMeta(gameId);
   const mountFn = GAME_MOUNTS[gameId];
   if (!meta || !mountFn) {
-    renderHome();
+    goBackHome();
     return;
   }
 
+  if (currentRoute.view === 'home') {
+    savedHomeScrollY = window.scrollY;
+  }
+  if (!fromPopstate) {
+    const stateObj = { view: 'game', gameId, mode };
+    const hashUrl = `#g=${gameId}/${mode}`;
+    if (currentRoute.view === 'home') {
+      window.history.pushState(stateObj, '', hashUrl);
+    } else {
+      window.history.replaceState(stateObj, '', hashUrl);
+    }
+  }
+
   currentRoute = { view: 'game', gameId, mode };
+  window.scrollTo({ top: 0, behavior: 'instant' });
   if (!quietToast) {
     showToast(`${meta.name} (${mode === 'classic' ? 'Classic' : 'Endless'}) started`, { tone: 'info', durationMs: 1700 });
   }
@@ -768,7 +815,7 @@ function openGame(gameId, rawMode = 'classic', challenge = null, { quietToast = 
     meta,
     mode,
     onModeChange: (nextMode) => openGame(gameId, nextMode),
-    onBack: renderHome,
+    onBack: goBackHome,
     onShowInfo: openHowToPlayModal,
   });
 
@@ -778,7 +825,7 @@ function openGame(gameId, rawMode = 'classic', challenge = null, { quietToast = 
     mode,
     challenge,
     onSwitchMode: (nextMode) => openGame(gameId, nextMode),
-    onBackHome: renderHome,
+    onBackHome: goBackHome,
     onShareFallback: openShareFallbackModal,
     onOpenCalibration: () =>
       openCalibrationModal({
@@ -788,12 +835,47 @@ function openGame(gameId, rawMode = 'classic', challenge = null, { quietToast = 
   });
 }
 
+function parseRouteHash() {
+  const h = window.location.hash || '';
+  if (h === '#sprint') return { view: 'sprint' };
+  const m = h.match(/^#g=([a-z-]+)\/(classic|endless)$/);
+  if (m && GAME_MOUNTS[m[1]]) {
+    return { view: 'game', gameId: m[1], mode: m[2] };
+  }
+  return null;
+}
+
 // Boot
 applyTheme(resolveTheme(loadState()));
-renderHome();
+const initialRoute = parseRouteHash();
+if (initialRoute?.view === 'sprint') {
+  window.history.replaceState({ view: 'sprint' }, '', '#sprint');
+  openSprint(null, { fromPopstate: true });
+} else if (initialRoute?.view === 'game') {
+  window.history.replaceState({ view: 'game', gameId: initialRoute.gameId, mode: initialRoute.mode }, '', `#g=${initialRoute.gameId}/${initialRoute.mode}`);
+  openGame(initialRoute.gameId, initialRoute.mode, null, { quietToast: true, fromPopstate: true });
+} else {
+  window.history.replaceState({ view: 'home' }, '', `${window.location.pathname}${window.location.search}${window.location.hash}`);
+  renderHome();
+}
+
+window.addEventListener('popstate', (e) => {
+  if (modalRoot.innerHTML !== '') {
+    modalRoot.innerHTML = '';
+  }
+  const st = e.state;
+  if (st?.view === 'sprint') {
+    openSprint(null, { fromPopstate: true });
+  } else if (st?.view === 'game' && st.gameId) {
+    openGame(st.gameId, st.mode || 'classic', null, { quietToast: true, fromPopstate: true });
+  } else {
+    renderHome();
+  }
+});
 
 window.addEventListener('hashchange', () => {
   if (parseChallengeHash()) {
+    window.history.replaceState({ view: 'home' }, '', `${window.location.pathname}${window.location.search}${window.location.hash}`);
     renderHome();
   }
 });

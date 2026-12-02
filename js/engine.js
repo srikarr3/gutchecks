@@ -560,7 +560,10 @@ export function renderResultCard({
     type: 'button',
     class: 'btn btn-primary btn-lg',
     text: primaryActionLabel,
-    onClick: onPrimaryAction,
+    onClick: () => {
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' });
+      onPrimaryAction();
+    },
   });
   actions.push(primaryBtn);
 
@@ -619,8 +622,11 @@ export function renderResultCard({
     el('div', { class: 'result-actions' }, actions),
   ]);
 
-  // Tactile audio + celebratory confetti on great performances
+  // Tactile audio + celebratory confetti + keep viewport anchored at top on mobile
   queueMicrotask(() => {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
     if (isNewPb) playNewPbFanfare();
     else playRankSound(rank.tier);
     if (rank.tier === 'atomic' || isNewPb) {
@@ -707,6 +713,9 @@ export function renderDailySummaryCard({
   ]);
 
   queueMicrotask(() => {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
     playNewPbFanfare();
     launchConfetti(card.parentElement || card, { count: 36 });
   });
