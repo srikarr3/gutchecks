@@ -8,7 +8,7 @@ A fast, zero-dependency mini-arcade testing human timing, rhythm, perception, sp
 - **Classic** — 5 seeded challenges daily (resets at `00:00 IST`).
 - **Endless** — Adaptive Elo (`Tier 1 → Tier 10`) with persisted League tiers (`Bronze` → `Grandmaster`).
 - **60s Gut Sprint** — Rapid-fire 60-second blitz with combo multipliers & time bonuses.
-- **1v1 Pass & Play & Friend Duels** — Same-device 5-round duels or `#c=...` challenge links.
+- **Friend Duels** — Share direct `#c=...` links to challenge friends on the exact same seed.
 
 ## Games
 - **Feel the Time** — Count hidden seconds without a clock.

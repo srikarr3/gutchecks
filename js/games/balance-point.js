@@ -22,13 +22,29 @@ const BEAM_RIGHT = 355;
 const BEAM_LEN = BEAM_RIGHT - BEAM_LEFT;
 const BLOCK_COLORS = ['#3B6EF5', '#F25F4C', '#10B981', '#8B5CF6', '#F59E0B'];
 
-function buildWeightsChallenge(rng, roundIdx, tier = 1, isClassic = false) {
+const BAL_MODES = [
+  { id: 'auto', label: 'Adaptive Mix' },
+  { id: 'standard', label: 'Weights' },
+  { id: 'mystery', label: 'Mystery Mass' },
+  { id: 'lift', label: '↑ Lift Balloon' },
+  { id: 'heavybeam', label: 'Weighted Beam' },
+];
+
+function buildWeightsChallenge(rng, roundIdx, tier = 1, isClassic = false, forcedMode = 'auto') {
+  const modePick = forcedMode !== 'auto'
+    ? forcedMode
+    : (isClassic
+        ? (roundIdx === 4 ? 'lift' : (roundIdx === 3 ? 'heavybeam' : 'standard'))
+        : (tier >= 7 ? rng.pick(['mystery', 'lift', 'heavybeam']) : (tier >= 4 ? rng.pick(['mystery', 'heavybeam', 'standard']) : 'standard')));
+
   const count = isClassic
     ? (roundIdx < 2 ? 2 : (roundIdx < 4 ? 3 : 4))
     : Math.min(7, Math.max(2, tier <= 1 ? 2 : (tier === 2 ? 3 : (tier <= 4 ? 4 : (tier <= 6 ? 5 : 6)))));
   const maxMass = isClassic ? 8 : (tier >= 5 ? 14 : (tier >= 3 ? 11 : (tier === 2 ? 8 : 6)));
-  const hideLabels = !isClassic && tier >= 4;
-  const hasLift = !isClassic && tier >= 7;
+  const hideLabels = modePick === 'mystery' || (!isClassic && tier >= 4 && modePick !== 'standard');
+  const hasLift = modePick === 'lift' || (!isClassic && tier >= 7 && modePick === 'auto');
+  const beamWeight = modePick === 'heavybeam' ? rng.pick([-4, 4]) : 0; // +4 = right-heavy plank, -4 = left-heavy plank
+
   const blocks = [];
   const usedPos = [];
   for (let i = 0; i < count; i++) {
@@ -42,10 +58,13 @@ function buildWeightsChallenge(rng, roundIdx, tier = 1, isClassic = false) {
     const mass = isLift ? -rng.int(2, 5) : rng.int(1, maxMass);
     blocks.push({ pos, mass, isLift, color: BLOCK_COLORS[i % BLOCK_COLORS.length] });
   }
-  const totalMass = blocks.reduce((s, b) => s + b.mass, 0);
-  const rawCom = totalMass !== 0 ? blocks.reduce((s, b) => s + b.mass * b.pos, 0) / totalMass : 0.5;
+  const beamMass = Math.abs(beamWeight);
+  const beamCom = beamWeight > 0 ? 0.72 : (beamWeight < 0 ? 0.28 : 0.5);
+  const totalMass = blocks.reduce((s, b) => s + b.mass, 0) + beamMass;
+  const torqueSum = blocks.reduce((s, b) => s + b.mass * b.pos, 0) + beamMass * beamCom;
+  const rawCom = totalMass !== 0 ? torqueSum / totalMass : 0.5;
   const comPos = Math.max(0.04, Math.min(0.96, rawCom));
-  return { blocks, totalMass, comPos, hideLabels, hasLift };
+  return { blocks, totalMass, comPos, hideLabels, hasLift, beamWeight };
 }
 
 function buildDailyRounds(dateKey) {
@@ -66,6 +85,7 @@ export function mountBalancePoint({ shell, meta, mode, challenge = null, onSwitc
   const adaptive = createAdaptiveTracker(10, loadState().games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
 
   let roundIndex = 0;
+  let selectedBalMode = 'auto';
   let dailyResults = [];
   let activeChallenge = challenge;
 
@@ -120,11 +140,21 @@ export function mountBalancePoint({ shell, meta, mode, challenge = null, onSwitc
       x: BEAM_LEFT - 10, y: 40, width: BEAM_LEN + 20, height: 185, fill: 'transparent',
     }));
 
-    // Beam bar
-    group.appendChild(svgEl('rect', {
-      x: BEAM_LEFT, y: beamY - 5, width: BEAM_LEN, height: 10, rx: 5,
-      fill: 'currentColor',
-    }));
+    // Beam bar (tapered/thickened half if Weighted Beam is active)
+    if (ch.beamWeight) {
+      const heavyLeft = ch.beamWeight < 0;
+      group.appendChild(svgEl('polygon', {
+        points: heavyLeft
+          ? `${BEAM_LEFT},${beamY - 14} ${BEAM_RIGHT},${beamY - 3} ${BEAM_RIGHT},${beamY + 5} ${BEAM_LEFT},${beamY + 5}`
+          : `${BEAM_LEFT},${beamY - 3} ${BEAM_RIGHT},${beamY - 14} ${BEAM_RIGHT},${beamY + 5} ${BEAM_LEFT},${beamY + 5}`,
+        fill: 'currentColor',
+      }));
+    } else {
+      group.appendChild(svgEl('rect', {
+        x: BEAM_LEFT, y: beamY - 5, width: BEAM_LEN, height: 10, rx: 5,
+        fill: 'currentColor',
+      }));
+    }
 
     // Weighted blocks (area scales with mass; lift blocks pull upward with ↑)
     for (const b of ch.blocks) {
@@ -199,21 +229,41 @@ export function mountBalancePoint({ shell, meta, mode, challenge = null, onSwitc
     const roundSeed = activeChallenge ? activeChallenge.seed : `bal-${Date.now()}-${Math.random()}`;
     const ch = activeChallenge
       ? buildWeightsChallenge(createSeededRng(roundSeed), 2, 1, true)
-      : (mode === 'classic' ? dailyRounds[roundIndex] : buildWeightsChallenge(createEntropyRng(), roundIndex, adaptive.tier, false));
+      : (mode === 'classic' ? dailyRounds[roundIndex] : buildWeightsChallenge(createEntropyRng(), roundIndex, adaptive.tier, false, selectedBalMode));
 
     shell.setInstruction(activeChallenge
       ? `Friend Duel vs ${activeChallenge.sender}: beat ${activeChallenge.targetMetric.toFixed(1)}% error!`
-      : (ch.hasLift
-          ? `Upward Lift! Balloon pulls up (↑) while weights push down — find the balance point.`
-          : (ch.hideLabels
-              ? `Mystery Mass! Judge each block’s weight by its area (${ch.blocks.length} blocks).`
-              : `Tap along the beam to place the fulcrum under its center of mass (${ch.blocks.length} weights).`)));
+      : (ch.beamWeight
+          ? `Weighted Beam! Thick side of the plank adds extra mass (${ch.blocks.length} blocks).`
+          : (ch.hasLift
+              ? `Upward Lift! Balloon pulls up (↑) while weights push down — find the balance point.`
+              : (ch.hideLabels
+                  ? `Mystery Mass! Judge each block’s weight by its area (${ch.blocks.length} blocks).`
+                  : `Tap along the beam to place the fulcrum under its center of mass (${ch.blocks.length} weights).`))));
+
+    if (mode === 'endless' && !activeChallenge) {
+      shell.subbar.appendChild(el('div', { class: 'level-strip' }, BAL_MODES.map((bm) =>
+        el('button', {
+          type: 'button',
+          class: `level-chip ${selectedBalMode === bm.id ? 'is-active' : ''}`,
+          text: bm.label,
+          onClick: () => {
+            if (selectedBalMode !== bm.id) {
+              selectedBalMode = bm.id;
+              startRound();
+            }
+          },
+        })
+      )));
+    }
 
     shell.subbar.appendChild(el('span', {
       class: 'pill pill-accent',
-      text: ch.hideLabels
-        ? `${ch.blocks.length} Mystery Weights${ch.hasLift ? ' + ↑Lift' : ''}`
-        : `${ch.blocks.length} Weights • Net ${ch.totalMass} units`,
+      text: ch.beamWeight
+        ? `Heavy ${ch.beamWeight < 0 ? 'Left' : 'Right'} Plank (+${Math.abs(ch.beamWeight)})`
+        : (ch.hideLabels
+            ? `${ch.blocks.length} Mystery Weights${ch.hasLift ? ' + ↑Lift' : ''}`
+            : `${ch.blocks.length} Weights • Net ${ch.totalMass} units`),
     }));
     if (mode === 'endless') {
       shell.subbar.appendChild(el('span', { class: 'pill', text: `Tier ${adaptive.tier} • Elo ${adaptive.skill}` }));

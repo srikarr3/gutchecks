@@ -70,33 +70,52 @@ export function analyzeBeatDrifts(signedErrors) {
   return { avgAbsDriftMs, meanSignedMs, slopeMsPerBeat, trendLabel };
 }
 
+const BEAT_STYLES = [
+  { id: 'auto', label: 'Adaptive Mix' },
+  { id: 'onbeat', label: 'Pure Tempo' },
+  { id: 'offbeat', label: 'Off-Beat (&)' },
+  { id: 'double', label: 'Double-Time 2×' },
+  { id: 'gaps', label: 'Silent Cues' },
+];
+
 function buildDailyRounds(dateKey) {
   const rng = createDailyRng('beat-keeper', dateKey);
   return [
-    { bpm: rng.int(68, 86), offBeat: false, silentBeat3: false },
-    { bpm: rng.int(96, 118), offBeat: false, silentBeat3: false },
-    { bpm: rng.int(128, 152), offBeat: false, silentBeat3: false },
-    { bpm: rng.int(156, 180), offBeat: false, silentBeat3: false },
-    { bpm: rng.int(84, 112), offBeat: true, silentBeat3: false },
+    { bpm: rng.int(68, 86), offBeat: false, silentBeat3: false, silentBeat4: false, stepBeats: 1, cueCount: 4 },
+    { bpm: rng.int(98, 122), offBeat: false, silentBeat3: false, silentBeat4: false, stepBeats: 1, cueCount: 4 },
+    { bpm: rng.int(84, 110), offBeat: true, silentBeat3: false, silentBeat4: false, stepBeats: 1, cueCount: 4 },
+    { bpm: rng.int(64, 84), offBeat: false, silentBeat3: false, silentBeat4: false, stepBeats: 0.5, cueCount: 4 },
+    { bpm: rng.int(110, 144), offBeat: false, silentBeat3: true, silentBeat4: false, stepBeats: 1, cueCount: 4 },
   ];
 }
 
-function buildEndlessRound(roundIdx, tier = 1) {
+function buildEndlessRound(roundIdx, tier = 1, style = 'auto') {
   const rng = createEntropyRng();
-  const offBeat = tier >= 3 && (tier >= 6 || rng.next() < 0.65);
-  const silentBeat3 = tier >= 4 && (tier >= 7 || rng.next() < 0.6);
-  const silentBeat4 = tier >= 6 && rng.next() < 0.55;
+  const chosenStyle = style === 'auto'
+    ? (tier <= 1 ? 'onbeat' : (tier === 2 ? rng.pick(['onbeat', 'offbeat']) : (tier <= 4 ? rng.pick(['onbeat', 'offbeat', 'double', 'gaps']) : rng.pick(['offbeat', 'double', 'gaps', 'waltz', 'halftime']))))
+    : style;
+
+  const offBeat = chosenStyle === 'offbeat';
+  const silentBeat3 = chosenStyle === 'gaps' || (tier >= 5 && rng.next() < 0.45);
+  const silentBeat4 = chosenStyle === 'gaps' && tier >= 6 && rng.next() < 0.55;
+  const stepBeats = chosenStyle === 'double' ? 0.5 : (chosenStyle === 'halftime' ? 2.0 : 1);
+  const cueCount = chosenStyle === 'waltz' ? 3 : 4;
+
   let minBpm = 72;
   let maxBpm = 112;
-  if (tier === 2) { minBpm = 62; maxBpm = 148; }
-  else if (tier <= 4) { minBpm = offBeat ? 84 : 138; maxBpm = offBeat ? 132 : 182; }
-  else if (tier <= 7) { minBpm = offBeat ? 90 : 54; maxBpm = offBeat ? 148 : 198; }
-  else { minBpm = offBeat ? 105 : 50; maxBpm = offBeat ? 162 : 212; }
+  if (chosenStyle === 'double') { minBpm = 56; maxBpm = Math.min(108, 78 + tier * 4); }
+  else if (chosenStyle === 'halftime') { minBpm = 128; maxBpm = 192; }
+  else if (tier === 2) { minBpm = 62; maxBpm = 148; }
+  else if (tier <= 4) { minBpm = offBeat ? 84 : 120; maxBpm = offBeat ? 132 : 182; }
+  else { minBpm = offBeat ? 92 : 52; maxBpm = offBeat ? 156 : 208; }
+
   return {
     bpm: rng.int(minBpm, maxBpm),
     offBeat,
     silentBeat3,
     silentBeat4,
+    stepBeats,
+    cueCount,
   };
 }
 
@@ -107,6 +126,7 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
   const adaptive = createAdaptiveTracker(10, loadState().games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
 
   let roundIndex = 0;
+  let selectedStyle = 'auto';
   let dailyResults = [];
   let rafId = 0;
   let extraCleanup = null;
@@ -147,6 +167,19 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
 
     shell.subbar.append(visualToggle, calBtn);
     if (mode === 'endless') {
+      shell.subbar.appendChild(el('div', { class: 'level-strip' }, BEAT_STYLES.map((st) =>
+        el('button', {
+          type: 'button',
+          class: `level-chip ${selectedStyle === st.id ? 'is-active' : ''}`,
+          text: st.label,
+          onClick: () => {
+            if (selectedStyle !== st.id) {
+              selectedStyle = st.id;
+              startRound();
+            }
+          },
+        })
+      )));
       shell.subbar.appendChild(el('span', { class: 'pill pill-accent', text: `Tier ${adaptive.tier} • Elo ${adaptive.skill}` }));
     }
   };
@@ -199,17 +232,22 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
       return;
     }
 
-    const cfg = mode === 'classic' ? dailyRounds[roundIndex] : buildEndlessRound(roundIndex, adaptive.tier);
+    const cfg = mode === 'classic' ? dailyRounds[roundIndex] : buildEndlessRound(roundIndex, adaptive.tier, selectedStyle);
+    const cueCount = cfg.cueCount || 4;
+    const stepBeats = cfg.stepBeats || 1;
     const beatMs = 60000 / cfg.bpm;
     const beatSec = 60 / cfg.bpm;
 
     const challengeNotes = [];
+    if (cueCount === 3) challengeNotes.push('3/4 Waltz');
+    if (stepBeats === 0.5) challengeNotes.push('Double-Time 2×');
+    if (stepBeats === 2.0) challengeNotes.push('Half-Time 0.5×');
     if (cfg.offBeat) challengeNotes.push('Off-Beat (&)');
     if (cfg.silentBeat3 && cfg.silentBeat4) challengeNotes.push('Silent Cues 3 & 4');
     else if (cfg.silentBeat3) challengeNotes.push('Silent Cue 3');
     shell.setInstruction(challengeNotes.length
-      ? `${challengeNotes.join(' + ')} (${cfg.bpm} BPM): Follow the 4-beat bar, then tap 8 beats.`
-      : `Listen/watch 4 cue beats at ${cfg.bpm} BPM, then tap the next 8 beats.`);
+      ? `${challengeNotes.join(' + ')} (${cfg.bpm} BPM): Follow ${cueCount} cues, then tap 8 beats.`
+      : `Listen/watch ${cueCount} cue beats at ${cfg.bpm} BPM, then tap the next 8 beats.`);
 
     let phase = 'ready'; // 'ready' | 'cue' | 'tap' | 'done'
     let basePerfMs = 0;
@@ -223,12 +261,12 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
         return;
       }
 
-      if (phase === 'cue' && flashedCueCount < 4) {
-        padSub.textContent = 'Wait for the 4th cue beat…';
+      if (phase === 'cue' && flashedCueCount < cueCount) {
+        padSub.textContent = `Wait for cue beat ${cueCount}…`;
         return;
       }
 
-      if (phase === 'cue' && flashedCueCount >= 4 && now >= basePerfMs + 3.2 * beatMs) {
+      if (phase === 'cue' && flashedCueCount >= cueCount && now >= basePerfMs + (cueCount - 0.8) * beatMs) {
         phase = 'tap';
       }
 
@@ -264,11 +302,14 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
     const flashOverlay = el('div', { class: 'beat-flash-screen' });
     const bpmBadge = el('div', { class: 'beat-bpm-badge' }, [
       el('span', { class: 'mono', text: `${cfg.bpm} BPM` }),
+      stepBeats === 0.5 ? el('span', { class: 'pill pill-accent', text: '2× Tap Speed' }) : null,
+      stepBeats === 2.0 ? el('span', { class: 'pill pill-accent', text: '0.5× Half-Time' }) : null,
+      cueCount === 3 ? el('span', { class: 'pill', text: '3/4 Cue' }) : null,
       cfg.offBeat ? el('span', { class: 'pill pill-accent', text: 'Off-Beat (&)' }) : null,
-      cfg.silentBeat3 ? el('span', { class: 'pill', text: 'Silent Cue 3' }) : null,
+      cfg.silentBeat3 ? el('span', { class: 'pill', text: cfg.silentBeat4 ? 'Silent 3 & 4' : 'Silent Cue 3' }) : null,
     ]);
 
-    const cuePips = Array.from({ length: 4 }, () => el('span', { class: 'beat-pip is-cue' }));
+    const cuePips = Array.from({ length: cueCount }, () => el('span', { class: 'beat-pip is-cue' }));
     const tapPips = Array.from({ length: 8 }, () => el('span', { class: 'beat-pip' }));
     const pipsRow = el('div', { class: 'beat-dots-row' }, [
       ...cuePips,
@@ -305,7 +346,7 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
         if (ctx) {
           const t0 = ctx.currentTime + leadMs / 1000;
           basePerfMs = performance.now() + (t0 - ctx.currentTime) * 1000;
-          for (let i = 0; i < 4; i++) {
+          for (let i = 0; i < cueCount; i++) {
             if ((cfg.silentBeat3 && i === 2) || (cfg.silentBeat4 && i === 3)) continue;
             scheduleMetronomeClick(ctx, t0 + i * beatSec, i === 0);
           }
@@ -317,22 +358,22 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
       }
 
       padTitle.textContent = 'Listen…';
-      padSub.textContent = cfg.offBeat ? 'Count: 1 · 2 · 3 · 4 · wait · &!' : 'Count: 1 · 2 · 3 · 4';
+      padSub.textContent = cfg.offBeat ? 'Count: 1 · 2 · 3 · 4 · &!' : (cueCount === 3 ? 'Count: 1 · 2 · 3' : 'Count: 1 · 2 · 3 · 4');
 
       const loop = (now) => {
-        while (flashedCueCount < 4 && now >= basePerfMs + flashedCueCount * beatMs - 4) {
+        while (flashedCueCount < cueCount && now >= basePerfMs + flashedCueCount * beatMs - 4) {
           const isSilentCue = (cfg.silentBeat3 && flashedCueCount === 2) || (cfg.silentBeat4 && flashedCueCount === 3);
           cuePips[flashedCueCount].classList.add('is-active');
-          padTitle.textContent = isSilentCue ? `Cue ${flashedCueCount + 1} (Silent)` : `Cue ${flashedCueCount + 1} / 4`;
+          padTitle.textContent = isSilentCue ? `Cue ${flashedCueCount + 1} (Silent)` : `Cue ${flashedCueCount + 1} / ${cueCount}`;
           if (!isSilentCue) triggerVisualBeat(visualOnly || true);
           flashedCueCount += 1;
         }
 
-        if (flashedCueCount >= 4 && phase === 'cue') {
-          const firstCueEnd = basePerfMs + 3.4 * beatMs;
+        if (flashedCueCount >= cueCount && phase === 'cue') {
+          const firstCueEnd = basePerfMs + (cueCount - 0.6) * beatMs;
           if (now >= firstCueEnd) {
             phase = 'tap';
-            padTitle.textContent = cfg.offBeat ? 'TAP &!' : 'TAP!';
+            padTitle.textContent = cfg.offBeat ? 'TAP &!' : (stepBeats === 0.5 ? 'TAP 2×!' : 'TAP!');
             padSub.textContent = `0 / 8 taps`;
           }
         }
@@ -351,7 +392,7 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
       const calMs = getEffectiveCalibrationMs(loadState());
       const offsetBeats = cfg.offBeat ? 0.5 : 0;
       const expectedTimes = Array.from({ length: 8 }, (_, k) =>
-        basePerfMs + (4 + k + offsetBeats) * beatMs
+        basePerfMs + (cueCount + k * stepBeats + offsetBeats) * beatMs
       );
       const signedErrors = tapPerfTimes.map((t, k) => (t - calMs) - expectedTimes[k]);
       const analysis = analyzeBeatDrifts(signedErrors);

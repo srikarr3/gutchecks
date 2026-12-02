@@ -51,41 +51,62 @@ function generateDotPositions(totalCount, rng, width = 400, height = 300) {
   return dots;
 }
 
+const COUNT_MODES = [
+  { id: 'auto', label: 'Adaptive Mix' },
+  { id: 'colour', label: 'Colour Filter' },
+  { id: 'shape', label: 'Shape Filter' },
+  { id: 'size', label: 'Large Dots Only' },
+];
+
 function buildDailyRounds(dateKey) {
   const rng = createDailyRng('quick-count', dateKey);
   return [
-    { targetCount: rng.int(6, 8), decoyCount: 0, durationMs: 400, targetColor: COLORS.mint, decoyColor: null },
-    { targetCount: rng.int(9, 11), decoyCount: 0, durationMs: 400, targetColor: COLORS.mint, decoyColor: null },
-    { targetCount: rng.int(12, 15), decoyCount: 0, durationMs: 340, targetColor: COLORS.mint, decoyColor: null },
-    { targetCount: rng.int(7, 10), decoyCount: rng.int(5, 8), durationMs: 360, targetColor: COLORS.coral, decoyColor: COLORS.cobalt },
-    { targetCount: rng.int(10, 14), decoyCount: rng.int(7, 10), durationMs: 300, targetColor: COLORS.cobalt, decoyColor: COLORS.coral },
+    { targetCount: rng.int(6, 8), decoyCount: 0, durationMs: 400, targetColor: COLORS.mint, decoyColor: null, filterKind: 'all' },
+    { targetCount: rng.int(9, 12), decoyCount: 0, durationMs: 370, targetColor: COLORS.mint, decoyColor: null, filterKind: 'all' },
+    { targetCount: rng.int(7, 10), decoyCount: rng.int(5, 8), durationMs: 360, targetColor: COLORS.coral, decoyColor: COLORS.cobalt, filterKind: 'colour' },
+    { targetCount: rng.int(6, 9), decoyCount: rng.int(6, 9), durationMs: 360, targetColor: COLORS.mint, decoyColor: null, filterKind: 'shape', targetShape: 'triangle' },
+    { targetCount: rng.int(9, 13), decoyCount: rng.int(7, 10), durationMs: 300, targetColor: COLORS.cobalt, decoyColor: COLORS.coral, filterKind: 'colour' },
   ];
 }
 
-function buildEndlessRound(roundIdx, tier = 1) {
+function buildEndlessRound(roundIdx, tier = 1, countMode = 'auto') {
   const rng = createEntropyRng();
   const targetCount = 4 + roundIdx; // 4, 5, 6, 7...
-  const fourColor = tier >= 6;
-  const threeColor = !fourColor && tier >= 4;
-  const twoColor = !fourColor && !threeColor && (tier >= 3 || (roundIdx >= 5 && roundIdx % 2 === 1));
-  const decoyCount = fourColor
-    ? Math.min(22, Math.max(9, Math.round(targetCount * 1.4)))
-    : (threeColor
-        ? Math.min(18, Math.max(6, Math.round(targetCount * 1.1)))
-        : (twoColor ? Math.min(14, Math.max(4, Math.floor(targetCount * 0.75))) : 0));
+  let filterKind = 'all';
+  if (countMode === 'colour') filterKind = 'colour';
+  else if (countMode === 'shape') filterKind = 'shape';
+  else if (countMode === 'size') filterKind = 'size';
+  else if (tier >= 3 || (roundIdx >= 5 && roundIdx % 2 === 1)) {
+    filterKind = tier >= 4 ? rng.pick(['colour', 'shape', 'size']) : rng.pick(['colour', 'shape']);
+  }
+
+  const colorModes = filterKind === 'colour'
+    ? (tier >= 6 ? 4 : (tier >= 4 ? 3 : 2))
+    : 1;
+
+  const decoyCount = filterKind === 'all'
+    ? 0
+    : (colorModes >= 4
+        ? Math.min(22, Math.max(9, Math.round(targetCount * 1.4)))
+        : (colorModes === 3
+            ? Math.min(18, Math.max(6, Math.round(targetCount * 1.1)))
+            : Math.min(15, Math.max(5, Math.round(targetCount * 0.85)))));
+
   const durationMs = Math.max(130, 400 - (tier - 1) * 32 - Math.floor(roundIdx / 4) * 15);
   const palette = rng.shuffle([COLORS.coral, COLORS.mint, COLORS.cobalt, COLORS.amber]);
   return {
     targetCount,
     decoyCount,
     durationMs,
-    mixedSizes: tier >= 2,
+    filterKind,
+    targetShape: filterKind === 'shape' ? rng.pick(['triangle', 'square', 'circle']) : 'circle',
+    mixedSizes: filterKind === 'size' || tier >= 2,
     drifting: tier >= 7,
-    colorModes: fourColor ? 4 : (threeColor ? 3 : (twoColor ? 2 : 1)),
-    targetColor: twoColor || threeColor || fourColor ? palette[0] : COLORS.mint,
-    decoyColor: twoColor || threeColor || fourColor ? palette[1] : null,
-    decoyColor2: threeColor || fourColor ? palette[2] : null,
-    decoyColor3: fourColor ? palette[3] : null,
+    colorModes,
+    targetColor: filterKind === 'colour' ? palette[0] : COLORS.mint,
+    decoyColor: filterKind === 'colour' ? palette[1] : null,
+    decoyColor2: colorModes >= 3 ? palette[2] : null,
+    decoyColor3: colorModes >= 4 ? palette[3] : null,
     rng,
   };
 }
@@ -114,15 +135,30 @@ function renderDotsSvg(dots, { showNumbers = false } = {}) {
 
   let targetNum = 1;
   for (const d of dots) {
-    const circle = document.createElementNS(ns, 'circle');
-    circle.setAttribute('cx', d.x.toFixed(1));
-    circle.setAttribute('cy', d.y.toFixed(1));
-    circle.setAttribute('r', String(d.radius || (dots.length > 22 ? 9 : 11)));
-    circle.setAttribute('fill', d.color);
-    if (showNumbers && !d.isTarget) {
-      circle.setAttribute('opacity', '0.25');
+    const r = d.radius || (dots.length > 22 ? 9 : 11);
+    const shapeKind = d.shape || 'circle';
+    let node;
+    if (shapeKind === 'square') {
+      node = document.createElementNS(ns, 'rect');
+      node.setAttribute('x', (d.x - r).toFixed(1));
+      node.setAttribute('y', (d.y - r).toFixed(1));
+      node.setAttribute('width', (r * 2).toFixed(1));
+      node.setAttribute('height', (r * 2).toFixed(1));
+      node.setAttribute('rx', '3');
+    } else if (shapeKind === 'triangle') {
+      node = document.createElementNS(ns, 'polygon');
+      node.setAttribute('points', `${d.x.toFixed(1)},${(d.y - r * 1.15).toFixed(1)} ${(d.x - r * 1.1).toFixed(1)},${(d.y + r * 0.95).toFixed(1)} ${(d.x + r * 1.1).toFixed(1)},${(d.y + r * 0.95).toFixed(1)}`);
+    } else {
+      node = document.createElementNS(ns, 'circle');
+      node.setAttribute('cx', d.x.toFixed(1));
+      node.setAttribute('cy', d.y.toFixed(1));
+      node.setAttribute('r', String(r));
     }
-    svg.appendChild(circle);
+    node.setAttribute('fill', d.color);
+    if (showNumbers && !d.isTarget) {
+      node.setAttribute('opacity', '0.22');
+    }
+    svg.appendChild(node);
 
     if (showNumbers && d.isTarget) {
       const txt = document.createElementNS(ns, 'text');
@@ -146,6 +182,7 @@ export function mountQuickCount({ shell, meta, mode, onSwitchMode, onBackHome, o
   const adaptive = createAdaptiveTracker(10, loadState().games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
 
   let roundIndex = 0;
+  let selectedCountMode = 'auto';
   let highestCorrectN = 0;
   let dailyResults = [];
   let flashTimer = 0;
@@ -210,38 +247,68 @@ export function mountQuickCount({ shell, meta, mode, onSwitchMode, onBackHome, o
       ? createDailyRng(`quick-count-r${roundIndex}`, todayKey)
       : createEntropyRng();
 
-    const cfg = mode === 'classic' ? dailyRounds[roundIndex] : buildEndlessRound(roundIndex, adaptive.tier);
+    const cfg = mode === 'classic' ? dailyRounds[roundIndex] : buildEndlessRound(roundIndex, adaptive.tier, selectedCountMode);
     const totalDots = cfg.targetCount + cfg.decoyCount;
     const positions = generateDotPositions(totalDots, roundRng);
     const actualTargetCount = Math.min(cfg.targetCount, positions.length);
     const decoyPalette = [cfg.decoyColor, cfg.decoyColor2, cfg.decoyColor3].filter(Boolean);
+    const otherShapes = ['circle', 'square', 'triangle'].filter((s) => s !== cfg.targetShape);
     const dots = positions.map((pos, idx) => {
       const isTarget = idx < actualTargetCount;
       const decoyColor = decoyPalette.length ? decoyPalette[(idx - actualTargetCount) % decoyPalette.length].hex : cfg.targetColor.hex;
+      let radius = cfg.mixedSizes ? roundRng.int(7, 13) : (totalDots > 22 ? 9 : 11);
+      if (cfg.filterKind === 'size') {
+        radius = isTarget ? 14 : 6;
+      }
+      const shape = cfg.filterKind === 'shape'
+        ? (isTarget ? cfg.targetShape : otherShapes[(idx - actualTargetCount) % otherShapes.length])
+        : 'circle';
       return {
         ...pos,
         isTarget,
-        radius: cfg.mixedSizes ? roundRng.int(7, 13) : (totalDots > 22 ? 9 : 11),
-        color: isTarget ? cfg.targetColor.hex : decoyColor,
+        radius,
+        shape,
+        color: cfg.filterKind === 'colour' ? (isTarget ? cfg.targetColor.hex : decoyColor) : cfg.targetColor.hex,
       };
     });
 
-    const ruleText = cfg.decoyCount > 0
-      ? `Count ONLY the ${cfg.targetColor.name} dots (${cfg.durationMs} ms flash).`
-      : `Flash duration: ${cfg.durationMs} ms. Watch closely!`;
+    const ruleText = cfg.filterKind === 'shape'
+      ? `Count ONLY the ${cfg.targetShape}s (${cfg.durationMs} ms flash).`
+      : (cfg.filterKind === 'size'
+          ? `Count ONLY the LARGE dots (${cfg.durationMs} ms flash).`
+          : (cfg.decoyCount > 0
+              ? `Count ONLY the ${cfg.targetColor.name} dots (${cfg.durationMs} ms flash).`
+              : `Flash duration: ${cfg.durationMs} ms. Watch closely!`));
     shell.setInstruction(ruleText);
+
+    if (mode === 'endless') {
+      shell.subbar.appendChild(el('div', { class: 'level-strip' }, COUNT_MODES.map((cm) =>
+        el('button', {
+          type: 'button',
+          class: `level-chip ${selectedCountMode === cm.id ? 'is-active' : ''}`,
+          text: cm.label,
+          onClick: () => {
+            if (selectedCountMode !== cm.id) {
+              selectedCountMode = cm.id;
+              startRound();
+            }
+          },
+        })
+      )));
+    }
 
     shell.subbar.appendChild(el('span', {
       class: 'pill pill-accent',
-      text: cfg.colorModes >= 3
-        ? `${cfg.colorModes}-Colour Filter (${cfg.durationMs} ms)`
-        : (cfg.decoyCount > 0 ? `2-Colour Filter: ${cfg.targetColor.name}` : `${cfg.durationMs} ms flash`),
+      text: cfg.filterKind === 'shape'
+        ? `Shape Filter: ${cfg.targetShape}s`
+        : (cfg.filterKind === 'size'
+            ? 'Size Filter: Large only'
+            : (cfg.colorModes >= 3
+                ? `${cfg.colorModes}-Colour Filter (${cfg.durationMs} ms)`
+                : (cfg.decoyCount > 0 ? `2-Colour Filter: ${cfg.targetColor.name}` : `${cfg.durationMs} ms flash`))),
     }));
     if (mode === 'endless') {
       shell.subbar.appendChild(el('span', { class: 'pill', text: `Tier ${adaptive.tier} • Elo ${adaptive.skill}` }));
-    }
-    if (cfg.mixedSizes) {
-      shell.subbar.appendChild(el('span', { class: 'pill', text: 'Mixed Sizes' }));
     }
 
     const arena = el('div', { class: 'count-arena' });
@@ -300,9 +367,13 @@ export function mountQuickCount({ shell, meta, mode, onSwitchMode, onBackHome, o
         arena.appendChild(el('div', {
           class: 'setting-desc',
           style: 'font-weight:800; font-size:1rem;',
-          text: cfg.decoyCount > 0
-            ? `How many ${cfg.targetColor.name} dots did you see?`
-            : 'How many dots did you see?',
+          text: cfg.filterKind === 'shape'
+            ? `How many ${cfg.targetShape}s did you see?`
+            : (cfg.filterKind === 'size'
+                ? 'How many LARGE dots did you see?'
+                : (cfg.decoyCount > 0
+                    ? `How many ${cfg.targetColor.name} dots did you see?`
+                    : 'How many dots did you see?')),
         }));
 
         const choices = buildChoices(actualTargetCount, roundRng);

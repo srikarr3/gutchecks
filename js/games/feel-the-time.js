@@ -28,30 +28,35 @@ const TIME_THRESHOLDS = [50, 150, 400, 1000];
 const LEVELS = [
   { id: 1, name: 'L1 Blank', desc: 'Pure blank screen — trust your internal clock.' },
   { id: 2, name: 'L2 Decoys', desc: 'Visual distractions try to throw off your count.' },
-  { id: 3, name: 'L3 Fake Clock', desc: 'Live clock runs 15% faster or slower than reality.' },
+  { id: 3, name: 'L3 Fake Clock', desc: 'Live clock runs 15–35% faster or slower than reality.' },
   { id: 4, name: 'L4 Interrupt', desc: 'A sudden pause freezes time midway — hold your count!' },
+  { id: 5, name: 'L5 Echo Memory', desc: 'Target vanishes from memory — hold both the target & time!' },
+  { id: 6, name: 'L6 Chaos Combo', desc: 'Lying clock + floating decoys + sudden interrupt at once.' },
 ];
 
-function generateDailyTargets(dateKey) {
+const RANGE_PRESETS = [
+  { id: 'auto', label: 'Any Range' },
+  { id: 'short', label: 'Short 1–5s', min: 1.4, max: 5.0 },
+  { id: 'mid', label: 'Mid 5–12s', min: 5.0, max: 12.0 },
+  { id: 'long', label: 'Long 12–25s', min: 12.0, max: 25.0 },
+];
+
+function generateDailyRounds(dateKey) {
   const rng = createDailyRng('feel-the-time', dateKey);
-  const buckets = [
-    [3.2, 6.0],
-    [6.1, 9.5],
-    [9.6, 13.0],
-    [13.1, 16.5],
-    [16.6, 19.8],
+  return [
+    { targetSec: Math.round(rng.range(3.2, 6.0) * 20) / 20, level: 1 },
+    { targetSec: Math.round(rng.range(6.8, 10.5) * 20) / 20, level: 1 },
+    { targetSec: Math.round(rng.range(5.2, 11.0) * 20) / 20, level: 2 },
+    { targetSec: Math.round(rng.range(6.0, 12.5) * 20) / 20, level: 3 },
+    { targetSec: Math.round(rng.range(8.0, 15.5) * 20) / 20, level: 4 },
   ];
-  const orderedBuckets = rng.shuffle(buckets);
-  return orderedBuckets.map(([min, max]) => {
-    const raw = rng.range(min, max);
-    return Math.round(raw * 20) / 20; // crisp 0.05s steps
-  });
 }
 
-function generateEndlessTarget(roundNum, tier = 1) {
+function generateEndlessTarget(roundNum, tier = 1, presetId = 'auto') {
   const rng = createEntropyRng();
-  const min = tier >= 6 ? 1.6 : (tier >= 3 ? 2.4 : 3.5);
-  const max = Math.min(26, 9 + tier * 2.0 + roundNum * 0.4);
+  const preset = RANGE_PRESETS.find((p) => p.id === presetId);
+  const min = preset && preset.min ? preset.min : (tier >= 6 ? 1.6 : (tier >= 3 ? 2.4 : 3.5));
+  const max = preset && preset.max ? preset.max : Math.min(26, 9 + tier * 2.0 + roundNum * 0.4);
   const raw = rng.range(min, max);
   return tier >= 3 ? Math.round(raw * 20) / 20 : Math.round(raw * 10) / 10;
 }
@@ -63,10 +68,11 @@ function formatSec(ms) {
 export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitchMode, onBackHome, onShareFallback, onOpenCalibration }) {
   const todayKey = getIstDateKey();
   const dayNumber = getDayNumber();
-  const dailyTargets = generateDailyTargets(todayKey);
+  const dailyRounds = generateDailyRounds(todayKey);
   let state = loadState();
   const adaptive = createAdaptiveTracker(10, state.games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
-  let selectedLevel = Math.min(state.games[meta.id].unlockedLevel || 1, 4);
+  let selectedLevel = Math.min(state.games[meta.id].unlockedLevel || 1, 6);
+  let selectedRange = 'auto';
   let manualLevelPinned = false;
   let roundIndex = 0;
   let dailyResults = [];
@@ -120,14 +126,29 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
         });
       });
       shell.subbar.appendChild(el('div', { class: 'level-strip' }, chips));
+      const rangeRow = el('div', { class: 'level-strip' }, RANGE_PRESETS.map((rp) =>
+        el('button', {
+          type: 'button',
+          class: `level-chip ${selectedRange === rp.id ? 'is-active' : ''}`,
+          text: rp.label,
+          onClick: () => {
+            if (selectedRange !== rp.id) {
+              selectedRange = rp.id;
+              startRound();
+            }
+          },
+        })
+      ));
+      shell.subbar.appendChild(rangeRow);
       shell.subbar.appendChild(el('span', {
         class: 'pill pill-accent',
         text: `Tier ${adaptive.tier} • Elo ${adaptive.skill}`,
       }));
     } else {
+      const roundLvl = dailyRounds[Math.min(roundIndex, 4)].level;
       shell.subbar.appendChild(el('span', {
         class: 'pill',
-        text: `Classic #${dayNumber} IST • 5 Blank Rounds (3–20s)`,
+        text: `Classic #${dayNumber} IST • ${LEVELS[roundLvl - 1].name}`,
       }));
     }
 
@@ -195,16 +216,17 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
       return;
     }
 
-    const activeLevel = activeChallenge ? 1 : (mode === 'classic' ? 1 : selectedLevel);
+    const classicCfg = dailyRounds[Math.min(roundIndex, 4)];
+    const activeLevel = activeChallenge ? 1 : (mode === 'classic' ? classicCfg.level : selectedLevel);
     const challengeSeed = activeChallenge ? activeChallenge.seed : `ftt-${Date.now()}-${Math.random()}`;
     const targetSec = activeChallenge
       ? Math.round(createSeededRng(challengeSeed).range(3.5, 16.5) * 20) / 20
-      : (mode === 'classic' ? dailyTargets[roundIndex] : generateEndlessTarget(roundIndex + 1, adaptive.tier));
+      : (mode === 'classic' ? classicCfg.targetSec : generateEndlessTarget(roundIndex + 1, adaptive.tier, selectedRange));
     const targetMs = Math.round(targetSec * 1000);
     const levelInfo = LEVELS[activeLevel - 1];
     shell.setInstruction(activeChallenge
       ? `Friend Duel vs ${activeChallenge.sender}: beat ±${Math.round(activeChallenge.targetMetric)} ms!`
-      : (mode === 'classic' ? meta.instruction : `${levelInfo.name}: ${levelInfo.desc}`));
+      : `${levelInfo.name}: ${levelInfo.desc}`);
 
     let phase = 'ready'; // 'ready' | 'running' | 'paused' | 'done'
     let startPerf = 0;
@@ -213,13 +235,19 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
     let rafId = 0;
     let interruptTimer = 0;
     let resumeTimer = 0;
+    let echoHideTimer = 0;
     let interruptUsed = false;
     const fakeDelta = adaptive.tier >= 7 ? 0.35 : (adaptive.tier >= 4 ? 0.25 : 0.15);
-    const fakeRate = activeLevel === 3 ? (createEntropyRng().next() < 0.5 ? 1 - fakeDelta : 1 + fakeDelta) : 1;
+    const fakeRate = (activeLevel === 3 || activeLevel === 6) ? (createEntropyRng().next() < 0.5 ? 1 - fakeDelta : 1 + fakeDelta) : 1;
 
     const arena = el('div', { class: 'time-blank-arena' });
-    const targetLabel = el('div', { class: 'time-target-label', text: 'Target Duration' });
+    const targetLabel = el('div', { class: 'time-target-label', text: activeLevel === 5 ? 'Memorize Target (vanishes fast!)' : 'Target Duration' });
     const targetDisplay = el('div', { class: 'time-target-big', text: `${targetSec.toFixed(2)} s` });
+    if (activeLevel === 5) {
+      echoHideTimer = setTimeout(() => {
+        if (phase === 'ready') targetDisplay.textContent = '??.?? s';
+      }, 1300);
+    }
     const actionBtn = el('button', {
       type: 'button',
       class: 'btn btn-primary btn-xl',
@@ -238,11 +266,13 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
       if (rafId) cancelAnimationFrame(rafId);
       if (interruptTimer) clearTimeout(interruptTimer);
       if (resumeTimer) clearTimeout(resumeTimer);
+      if (echoHideTimer) clearTimeout(echoHideTimer);
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('keydown', onKeyDown);
       rafId = 0;
       interruptTimer = 0;
       resumeTimer = 0;
+      echoHideTimer = 0;
     };
 
     const onVisChange = () => {
@@ -299,7 +329,7 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
         const nextTier = adaptive.record(rank);
         if (rank.index <= RANKS.SWISS.index) {
           const curUnlocked = loadState().games[meta.id].unlockedLevel || 1;
-          if (activeLevel >= curUnlocked && curUnlocked < 4) {
+          if (activeLevel >= curUnlocked && curUnlocked < 6) {
             const nextLvl = curUnlocked + 1;
             updateState((s) => {
               s.games[meta.id].unlockedLevel = nextLvl;
@@ -449,10 +479,10 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
 
       const reduced = prefersReducedMotion();
 
-      if (activeLevel === 1) {
+      if (activeLevel === 1 || activeLevel === 5) {
         arena.append(
           el('div', { class: 'time-pulse-dot', 'aria-hidden': 'true' }),
-          el('div', { class: 'setting-desc', text: `Count ${targetSec.toFixed(2)} s in silence…` })
+          el('div', { class: 'setting-desc', text: activeLevel === 5 ? 'Count from your remembered target…' : `Count ${targetSec.toFixed(2)} s in silence…` })
         );
       } else if (activeLevel === 2) {
         const decoys = el('div', { class: 'distraction-layer' });
@@ -492,12 +522,42 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
           rafId = requestAnimationFrame(tickFake);
         };
         rafId = requestAnimationFrame(tickFake);
-      } else if (activeLevel === 4) {
-        arena.append(
-          el('div', { class: 'time-target-label', text: `Target: ${targetSec.toFixed(2)} s` }),
-          el('div', { class: 'time-pulse-dot', 'aria-hidden': 'true' }),
-          el('div', { class: 'setting-desc', text: 'Hold steady — watch for a sudden pause.' })
-        );
+      } else if (activeLevel === 4 || activeLevel === 6) {
+        if (activeLevel === 6) {
+          const decoys = el('div', { class: 'distraction-layer' });
+          if (!reduced) {
+            for (let i = 0; i < 4; i++) {
+              const size = 40 + i * 22;
+              decoys.appendChild(el('div', {
+                class: 'distraction-shape',
+                style: `width:${size}px;height:${size}px;left:${10 + i * 22}%;top:${14 + (i % 2) * 46}%;animation-delay:${i * 0.35}s;`,
+              }));
+            }
+          }
+          const fakeClock = el('div', { class: 'time-fake-clock', text: '0.00 s' });
+          arena.append(
+            decoys,
+            el('div', { class: 'time-target-label', text: `Chaos Target: ${targetSec.toFixed(2)} s` }),
+            fakeClock,
+            el('div', { class: 'setting-desc', text: 'Lying clock + decoys + watch for freeze!' })
+          );
+          const tickChaos = (t) => {
+            if (phase === 'running') {
+              const fakeSec = ((t - startPerf - totalPausedMs) * fakeRate) / 1000;
+              fakeClock.textContent = `${fakeSec.toFixed(2)} s`;
+            }
+            if (phase === 'running' || phase === 'paused') {
+              rafId = requestAnimationFrame(tickChaos);
+            }
+          };
+          rafId = requestAnimationFrame(tickChaos);
+        } else {
+          arena.append(
+            el('div', { class: 'time-target-label', text: `Target: ${targetSec.toFixed(2)} s` }),
+            el('div', { class: 'time-pulse-dot', 'aria-hidden': 'true' }),
+            el('div', { class: 'setting-desc', text: 'Hold steady — watch for a sudden pause.' })
+          );
+        }
         const triggerAt = targetMs * (0.3 + Math.random() * 0.35);
         const pauseLen = 1200 + Math.random() * 1000;
         interruptTimer = setTimeout(() => {

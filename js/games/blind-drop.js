@@ -19,23 +19,60 @@ import { createChallengePayload, createChallengeUrl } from '../challenge.js';
 
 const DROP_THRESHOLDS = [35, 80, 160, 320];
 
-function buildChallengeConfig(rng, roundIdx, tier = 1, isClassic = false) {
+const DROP_MODES = [
+  { id: 'auto', label: 'Adaptive Mix' },
+  { id: 'Linear', label: 'Linear' },
+  { id: 'Gravity', label: 'Gravity' },
+  { id: 'Friction', label: 'Friction' },
+  { id: 'Pendulum', label: 'Pendulum' },
+  { id: 'Rebound', label: 'Wall Rebound' },
+];
+
+function posAtProgress(u, cfg) {
+  const clamped = Math.max(0, u);
+  if (cfg.physics === 'Pendulum') {
+    return clamped >= 1 ? clamped : 0.5 - 0.5 * Math.cos(Math.PI * clamped);
+  }
+  if (cfg.physics === 'Rebound') {
+    const d = 2 * clamped;
+    return d <= 1 ? d : 2 - d;
+  }
+  return Math.pow(clamped, cfg.exp);
+}
+
+function buildChallengeConfig(rng, roundIdx, tier = 1, isClassic = false, forcedMode = 'auto') {
   let physics = 'Linear';
   let exp = 1.0;
-  if (isClassic) {
-    if (roundIdx >= 3) { physics = 'Gravity'; exp = 1.55; }
-  } else if (tier >= 3) {
-    const pick = rng.pick(tier >= 4 ? ['Gravity', 'Friction', 'Gravity'] : ['Linear', 'Gravity', 'Friction']);
-    physics = pick;
-    if (pick === 'Gravity') exp = tier >= 7 ? 2.05 : 1.6;
-    else if (pick === 'Friction') exp = tier >= 7 ? 0.52 : 0.65;
+  if (forcedMode !== 'auto') {
+    physics = forcedMode;
+  } else if (isClassic) {
+    const classicSeq = ['Linear', 'Linear', 'Pendulum', 'Gravity', 'Rebound'];
+    physics = classicSeq[Math.min(4, roundIdx)];
+  } else if (tier >= 2) {
+    const pool = tier >= 5
+      ? ['Gravity', 'Friction', 'Pendulum', 'Rebound']
+      : (tier >= 3 ? ['Linear', 'Gravity', 'Friction', 'Pendulum'] : ['Linear', 'Pendulum', 'Gravity']);
+    physics = rng.pick(pool);
   }
-  const totalMs = rng.int(tier >= 5 ? 1250 : 1600, tier >= 6 ? 3900 : 3200);
+
+  if (physics === 'Gravity') exp = tier >= 7 ? 2.05 : 1.6;
+  else if (physics === 'Friction') exp = tier >= 7 ? 0.52 : 0.65;
+
+  const totalMs = rng.int(tier >= 5 ? 1350 : 1700, tier >= 6 ? 3900 : 3200);
   const tunnelStart = isClassic
     ? rng.range(0.36, 0.48)
     : Math.max(0.14, rng.range(0.46 - (tier - 1) * 0.045, 0.52 - (tier - 1) * 0.04));
-  const targetPos = rng.range(0.76, 0.94);
-  const targetNormTime = Math.pow(targetPos, 1 / exp);
+  const targetPos = physics === 'Rebound' ? rng.range(0.55, 0.78) : rng.range(0.76, 0.94);
+
+  let targetNormTime;
+  if (physics === 'Pendulum') {
+    targetNormTime = Math.acos(1 - 2 * targetPos) / Math.PI;
+  } else if (physics === 'Rebound') {
+    targetNormTime = (2 - targetPos) / 2;
+  } else {
+    targetNormTime = Math.pow(targetPos, 1 / exp);
+  }
+
   return {
     physics,
     gravity: physics === 'Gravity',
@@ -59,6 +96,7 @@ export function mountBlindDrop({ shell, meta, mode, challenge = null, onSwitchMo
   const adaptive = createAdaptiveTracker(10, loadState().games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
 
   let roundIndex = 0;
+  let selectedDropMode = 'auto';
   let dailyResults = [];
   let rafId = 0;
   let activeChallenge = challenge;
@@ -124,17 +162,37 @@ export function mountBlindDrop({ shell, meta, mode, challenge = null, onSwitchMo
     const roundSeed = activeChallenge ? activeChallenge.seed : `drop-${Date.now()}-${Math.random()}`;
     const cfg = activeChallenge
       ? buildChallengeConfig(createSeededRng(roundSeed), 0, 1, true)
-      : (mode === 'classic' ? dailyRounds[roundIndex] : buildChallengeConfig(createEntropyRng(), roundIndex, adaptive.tier, false));
+      : (mode === 'classic' ? dailyRounds[roundIndex] : buildChallengeConfig(createEntropyRng(), roundIndex, adaptive.tier, false, selectedDropMode));
 
     const physDesc = cfg.physics === 'Gravity'
       ? 'Gravity Drop! Ball accelerates into the tunnel — tap at the target.'
       : (cfg.physics === 'Friction'
           ? 'Friction Slide! Ball slows down inside the tunnel — tap at the target.'
-          : 'Constant speed! Watch the ball enter the tunnel, then tap at the target.');
+          : (cfg.physics === 'Pendulum'
+              ? 'Pendulum Ease! Ball speeds up then glides — tap at the target.'
+              : (cfg.physics === 'Rebound'
+                  ? 'Wall Rebound! Ball bounces off the far right wall — tap when it returns to the gate!'
+                  : 'Constant speed! Watch the ball enter the tunnel, then tap at the target.')));
 
     shell.setInstruction(activeChallenge
       ? `Friend Duel vs ${activeChallenge.sender}: beat ±${Math.round(activeChallenge.targetMetric)} ms!`
       : physDesc);
+
+    if (mode === 'endless' && !activeChallenge) {
+      shell.subbar.appendChild(el('div', { class: 'level-strip' }, DROP_MODES.map((dm) =>
+        el('button', {
+          type: 'button',
+          class: `level-chip ${selectedDropMode === dm.id ? 'is-active' : ''}`,
+          text: dm.label,
+          onClick: () => {
+            if (selectedDropMode !== dm.id) {
+              selectedDropMode = dm.id;
+              startRound();
+            }
+          },
+        })
+      )));
+    }
 
     shell.subbar.appendChild(el('span', {
       class: 'pill pill-accent',
@@ -176,7 +234,7 @@ export function mountBlindDrop({ shell, meta, mode, challenge = null, onSwitchMo
       const elapsedMs = Math.max(0, tapPerf - startPerf - calMs);
       const signedErrMs = elapsedMs - cfg.targetHitMs;
       const absErrMs = Math.abs(signedErrMs);
-      const actualPos = Math.min(1.05, Math.pow(elapsedMs / cfg.totalMs, cfg.exp));
+      const actualPos = Math.max(-0.02, Math.min(1.05, posAtProgress(elapsedMs / cfg.totalMs, cfg)));
 
       const rank = classifyRank(absErrMs, DROP_THRESHOLDS);
       if (mode === 'endless' && !activeChallenge) adaptive.record(rank);
@@ -296,7 +354,7 @@ export function mountBlindDrop({ shell, meta, mode, challenge = null, onSwitchMo
           finishAttempt(t);
           return;
         }
-        const pos = Math.pow(Math.max(0, u), cfg.exp);
+        const pos = posAtProgress(u, cfg);
         ball.style.left = `${(pos * 100).toFixed(2)}%`;
         ball.style.opacity = pos >= cfg.tunnelStart ? '0' : '1';
         rafId = requestAnimationFrame(tick);

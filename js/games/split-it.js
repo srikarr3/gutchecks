@@ -92,18 +92,35 @@ function buildDailyChallenges(dateKey) {
   ];
 }
 
-function buildEndlessChallenge(roundIdx, tier = 1) {
+const SPLIT_CATEGORIES = [
+  { id: 'auto', label: 'All Geometry' },
+  { id: 'lines', label: 'Lines & Ratios' },
+  { id: 'angles', label: 'Angles & Bisectors' },
+  { id: 'centers', label: '2D Centers' },
+  { id: 'areas', label: 'Area Scaling √' },
+];
+
+function buildEndlessChallenge(roundIdx, tier = 1, category = 'auto') {
   const rng = createEntropyRng();
   const pools = {
-    1: ['midpoint', 'thirds'],
-    2: ['two-fifths', 'golden', 'angle'],
-    3: ['three-eighths', 'golden', 'angle', 'double-it'],
-    4: ['three-eighths', 'angle', 'double-it', 'triple-it', 'half-area'],
-    5: ['sixths', 'golden', 'angle', 'triple-it', 'half-area', 'circle-double'],
-    6: ['sixths', 'angle', 'quad-it', 'circle-double', 'circle-triple', 'triple-it'],
+    1: ['midpoint', 'thirds', 'circle-center'],
+    2: ['two-fifths', 'golden', 'angle', 'bisector', 'circle-center'],
+    3: ['three-eighths', 'golden', 'angle', 'bisector', 'centroid', 'double-it'],
+    4: ['three-eighths', 'angle', 'bisector', 'centroid', 'double-it', 'triple-it', 'half-area'],
+    5: ['sixths', 'golden', 'bisector', 'centroid', 'triple-it', 'half-area', 'circle-double'],
+    6: ['sixths', 'angle', 'bisector', 'centroid', 'quad-it', 'circle-double', 'circle-triple'],
   };
+  const catPools = {
+    lines: ['midpoint', 'thirds', 'two-fifths', 'three-eighths', 'sixths', 'golden'],
+    angles: ['angle', 'bisector'],
+    centers: ['circle-center', 'centroid'],
+    areas: ['double-it', 'triple-it', 'quad-it', 'half-area', 'circle-double', 'circle-triple'],
+  };
+
   const poolKey = Math.min(6, Math.max(1, tier));
-  const pickType = roundIdx === 0 && tier === 1 ? 'midpoint' : rng.pick(pools[poolKey]);
+  const pickType = category !== 'auto' && catPools[category]
+    ? rng.pick(catPools[category])
+    : (roundIdx === 0 && tier === 1 ? 'midpoint' : rng.pick(pools[poolKey]));
   const tilt = tier === 1 ? rng.range(-10, 10) : (tier >= 6 ? rng.range(-78, 78) : rng.range(-46, 46));
 
   if (pickType === 'midpoint') {
@@ -129,6 +146,17 @@ function buildEndlessChallenge(roundIdx, tier = 1) {
     const r = rng.pick([PHI_INV, 1 - PHI_INV]);
     return createSegmentChallenge(rng, { type: 'golden', label: `Tap the Golden Ratio (${(r * 100).toFixed(1)}%)`, ratio: r, tiltDeg: tilt });
   }
+  if (pickType === 'bisector') {
+    const spanDeg = rng.int(42, 152);
+    return {
+      kind: 'angle',
+      type: 'bisector',
+      label: 'Bisect the angle — tap/drag the exact halfway ray',
+      targetDeg: spanDeg / 2,
+      secondRayDeg: spanDeg,
+      baseDeg: rng.int(-35, 35),
+    };
+  }
   if (pickType === 'angle') {
     const targetDeg = tier >= 6 ? rng.int(8, 174) : rng.int(18, 164);
     return {
@@ -137,6 +165,36 @@ function buildEndlessChallenge(roundIdx, tier = 1) {
       label: `Estimate ${targetDeg}° (no tick marks)`,
       targetDeg,
       baseDeg: rng.int(-65, 65),
+    };
+  }
+  if (pickType === 'circle-center') {
+    const r = rng.int(72, 108);
+    return {
+      kind: 'center2d',
+      type: 'circle-center',
+      shape: 'circle',
+      label: 'Tap the exact Center of the circle',
+      cx: rng.range(120, 280),
+      cy: rng.range(115, 185),
+      r,
+      scaleRef: r * 2,
+    };
+  }
+  if (pickType === 'centroid') {
+    const p1 = { x: rng.range(70, 155), y: rng.range(60, 145) };
+    const p2 = { x: rng.range(245, 335), y: rng.range(65, 160) };
+    const p3 = { x: rng.range(115, 290), y: rng.range(195, 255) };
+    const cx = (p1.x + p2.x + p3.x) / 3;
+    const cy = (p1.y + p2.y + p3.y) / 3;
+    return {
+      kind: 'center2d',
+      type: 'centroid',
+      shape: 'triangle',
+      label: 'Tap the Triangle Centroid (2D center of mass)',
+      pts: [p1, p2, p3],
+      cx,
+      cy,
+      scaleRef: 220,
     };
   }
   if (pickType === 'triple-it') {
@@ -180,6 +238,7 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
   const adaptive = createAdaptiveTracker(10, loadState().games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
 
   let roundIndex = 0;
+  let selectedCategory = 'auto';
   let dailyResults = [];
 
   const updateHud = () => {
@@ -228,8 +287,23 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
       return;
     }
 
-    const ch = mode === 'classic' ? dailyChallenges[roundIndex] : buildEndlessChallenge(roundIndex, adaptive.tier);
+    const ch = mode === 'classic' ? dailyChallenges[roundIndex] : buildEndlessChallenge(roundIndex, adaptive.tier, selectedCategory);
     shell.setInstruction(ch.label);
+    if (mode === 'endless') {
+      shell.subbar.appendChild(el('div', { class: 'level-strip' }, SPLIT_CATEGORIES.map((cat) =>
+        el('button', {
+          type: 'button',
+          class: `level-chip ${selectedCategory === cat.id ? 'is-active' : ''}`,
+          text: cat.label,
+          onClick: () => {
+            if (selectedCategory !== cat.id) {
+              selectedCategory = cat.id;
+              startRound();
+            }
+          },
+        })
+      )));
+    }
     shell.subbar.appendChild(el('span', { class: 'pill pill-accent', text: ch.label }));
     if (mode === 'endless') {
       shell.subbar.appendChild(el('span', { class: 'pill', text: `Tier ${adaptive.tier} • Elo ${adaptive.skill}` }));
@@ -397,6 +471,17 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
         x1: ox, y1: oy, x2: bx, y2: by,
         stroke: 'currentColor', 'stroke-width': 5, 'stroke-linecap': 'round',
       });
+      const secondRay = ch.secondRayDeg !== undefined
+        ? (() => {
+            const sRad = ((ch.baseDeg + ch.secondRayDeg) * Math.PI) / 180;
+            return svgEl('line', {
+              x1: ox, y1: oy,
+              x2: ox + Math.cos(sRad) * rayLen,
+              y2: oy - Math.sin(sRad) * rayLen,
+              stroke: 'currentColor', 'stroke-width': 5, 'stroke-linecap': 'round',
+            });
+          })()
+        : null;
       const userRay = svgEl('line', {
         x1: ox, y1: oy, x2: bx, y2: by,
         stroke: 'var(--accent)', 'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0.35,
@@ -406,9 +491,11 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
         x: 200, y: 36, 'text-anchor': 'middle', fill: 'currentColor',
         'font-size': 14, 'font-weight': 800, opacity: 0.75,
       });
-      hintTxt.textContent = `Tap or drag counter-clockwise to form ${ch.targetDeg}°`;
+      hintTxt.textContent = ch.secondRayDeg !== undefined
+        ? 'Tap or drag the exact halfway bisector ray'
+        : `Tap or drag counter-clockwise to form ${ch.targetDeg}°`;
 
-      svg.append(userRay, baseRay, vertex, hintTxt);
+      svg.append(userRay, baseRay, ...(secondRay ? [secondRay] : []), vertex, hintTxt);
       wrap.appendChild(svg);
       shell.stage.appendChild(wrap);
 
@@ -480,6 +567,63 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
             { label: 'Error %', value: `${errorPct.toFixed(1)}%` },
           ],
           feedback: 'Green solid = target angle, Coral dashed = your ray.',
+          visualSvg: resSvg,
+        });
+      });
+    } else if (ch.kind === 'center2d') {
+      const wrap = el('div', { class: 'split-canvas-wrap' });
+      const svg = svgEl('svg', { viewBox: '0 0 400 300', class: 'split-svg' });
+
+      if (ch.shape === 'circle') {
+        svg.appendChild(svgEl('circle', {
+          cx: ch.cx, cy: ch.cy, r: ch.r,
+          fill: 'var(--accent)', 'fill-opacity': 0.14, stroke: 'currentColor', 'stroke-width': 4,
+        }));
+      } else {
+        const ptsStr = ch.pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        svg.appendChild(svgEl('polygon', {
+          points: ptsStr,
+          fill: 'var(--accent)', 'fill-opacity': 0.14, stroke: 'currentColor', 'stroke-width': 4, 'stroke-linejoin': 'round',
+        }));
+      }
+
+      wrap.appendChild(svg);
+      shell.stage.appendChild(wrap);
+
+      svg.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        const pt = clientToSvgPoint(svg, e.clientX, e.clientY);
+        const dist = Math.hypot(pt.x - ch.cx, pt.y - ch.cy);
+        const errorPct = (dist / ch.scaleRef) * 100;
+
+        const resSvg = svgEl('svg', { viewBox: '0 0 400 300', class: 'split-svg' });
+        if (ch.shape === 'circle') {
+          resSvg.appendChild(svgEl('circle', {
+            cx: ch.cx, cy: ch.cy, r: ch.r,
+            fill: 'currentColor', 'fill-opacity': 0.08, stroke: 'currentColor', 'stroke-width': 3,
+          }));
+        } else {
+          resSvg.appendChild(svgEl('polygon', {
+            points: ch.pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
+            fill: 'currentColor', 'fill-opacity': 0.08, stroke: 'currentColor', 'stroke-width': 3,
+          }));
+        }
+        resSvg.append(
+          svgEl('line', { x1: ch.cx, y1: ch.cy, x2: pt.x, y2: pt.y, stroke: '#F25F4C', 'stroke-width': 2.5, 'stroke-dasharray': '4 3' }),
+          svgEl('circle', { cx: ch.cx, cy: ch.cy, r: 7, fill: '#10B981' }),
+          svgEl('circle', { cx: pt.x, cy: pt.y, r: 7, fill: '#F25F4C', stroke: '#FFFFFF', 'stroke-width': 2 })
+        );
+
+        submitOutcome({
+          errorPct,
+          headline: `${errorPct.toFixed(1)}% off center`,
+          subline: `${ch.shape === 'circle' ? 'Circle Center' : 'Triangle Centroid'} — missed by ${Math.round(dist)} px.`,
+          metrics: [
+            { label: 'Distance', value: `${Math.round(dist)} px` },
+            { label: 'Error %', value: `${errorPct.toFixed(1)}%`, highlight: true },
+          ],
+          feedback: 'Green dot = exact geometric center, Coral dot = your tap.',
           visualSvg: resSvg,
         });
       });

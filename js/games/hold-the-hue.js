@@ -106,50 +106,65 @@ function buildDecoyColor(base, rng, existing = [], minDe = 9.0) {
   };
 }
 
+const HUE_MODES = [
+  { id: 'auto', label: 'Adaptive Mix' },
+  { id: 'single', label: 'Memory Match' },
+  { id: 'complement', label: 'Complement 180°' },
+  { id: 'gradient', label: 'Gradient Gap' },
+  { id: 'sequence', label: 'Sequence Order' },
+];
+
 function buildDailyRounds(dateKey) {
   const rng = createDailyRng('hold-the-hue', dateKey);
   const seqTargets = [randomColor(rng), randomColor(rng), randomColor(rng)];
+  const compBase = randomColor(rng);
   return [
     { kind: 'single', viewMs: 3000, target: randomColor(rng) },
-    { kind: 'single', viewMs: 3000, target: randomColor(rng) },
     { kind: 'single', viewMs: 1500, target: randomColor(rng) },
-    { kind: 'single', viewMs: 1500, target: randomColor(rng) },
+    { kind: 'complement', viewMs: 2500, base: compBase, target: { h: (compBase.h + 180) % 360, s: compBase.s, l: compBase.l } },
+    { kind: 'gradient', viewMs: 0, ...(() => {
+      const c1 = randomColor(rng);
+      const dh = rng.pick([-70, -50, 50, 70]);
+      const c2 = { h: (c1.h + dh + 360) % 360, s: Math.max(25, Math.min(90, c1.s + rng.int(-15, 15))), l: Math.max(25, Math.min(75, c1.l + rng.int(-16, 16))) };
+      const target = { h: (c1.h + dh / 2 + 360) % 360, s: Math.round((c1.s + c2.s) / 2), l: Math.round((c1.l + c2.l) / 2) };
+      return { left: c1, right: c2, target };
+    })() },
     { kind: 'sequence', viewMs: 3000, targets: seqTargets, decoyCount: 3, minDe: 9.0, rng },
   ];
 }
 
-function buildEndlessRound(roundIdx, tier = 1) {
+function buildEndlessRound(roundIdx, tier = 1, hueMode = 'auto') {
   const rng = createEntropyRng();
-  if (tier >= 7 && roundIdx % 2 === 1) {
+  const pickMode = hueMode === 'auto'
+    ? (tier <= 1 ? 'single' : (tier === 2 ? rng.pick(['single', 'complement', 'gradient']) : (tier <= 4 ? rng.pick(['single', 'complement', 'gradient', 'sequence']) : rng.pick(['single', 'complement', 'gradient', 'sequence']))))
+    : hueMode;
+
+  if (pickMode === 'complement') {
+    const base = randomColor(rng, { muted: tier >= 5 });
+    const viewMs = Math.max(1200, 2600 - (tier - 1) * 200);
+    return { kind: 'complement', viewMs, base, target: { h: (base.h + 180) % 360, s: base.s, l: base.l } };
+  }
+
+  if (pickMode === 'gradient') {
+    const c1 = randomColor(rng);
+    const dh = rng.pick([-90, -64, 64, 90, 110, -110]);
+    const c2 = { h: (c1.h + dh + 360) % 360, s: Math.max(20, Math.min(92, c1.s + rng.int(-24, 24))), l: Math.max(22, Math.min(78, c1.l + rng.int(-22, 22))) };
+    const target = { h: (c1.h + dh / 2 + 360) % 360, s: Math.round((c1.s + c2.s) / 2), l: Math.round((c1.l + c2.l) / 2) };
+    return { kind: 'gradient', viewMs: 0, left: c1, right: c2, target };
+  }
+
+  if (pickMode === 'sequence') {
+    const len = tier >= 7 ? 5 : (tier >= 5 ? 4 : 3);
     return {
       kind: 'sequence',
-      viewMs: 2800,
-      targets: Array.from({ length: 5 }, () => randomColor(rng, { muted: true })),
-      decoyCount: 2,
-      minDe: 4.8,
+      viewMs: len >= 5 ? 2800 : 3000,
+      targets: Array.from({ length: len }, () => randomColor(rng, { muted: tier >= 6 })),
+      decoyCount: len >= 4 ? 2 : 3,
+      minDe: tier >= 6 ? 5.0 : (tier >= 4 ? 6.5 : 9.0),
       rng,
     };
   }
-  if (tier >= 5 && roundIdx % 2 === 1) {
-    return {
-      kind: 'sequence',
-      viewMs: 3000,
-      targets: [randomColor(rng), randomColor(rng), randomColor(rng), randomColor(rng)],
-      decoyCount: 2,
-      minDe: 6.5,
-      rng,
-    };
-  }
-  if (tier >= 3 && roundIdx % 3 === 2) {
-    return {
-      kind: 'sequence',
-      viewMs: tier >= 4 ? 2200 : 3000,
-      targets: [randomColor(rng), randomColor(rng), randomColor(rng)],
-      decoyCount: 3,
-      minDe: tier >= 4 ? 6.0 : 9.0,
-      rng,
-    };
-  }
+
   const viewMs = Math.max(700, 3000 - (tier - 1) * 380);
   const ultraMuted = tier >= 6;
   const muted = !ultraMuted && tier >= 3 && roundIdx % 2 === 0;
@@ -163,6 +178,7 @@ export function mountHoldTheHue({ shell, meta, mode, onSwitchMode, onBackHome, o
   const adaptive = createAdaptiveTracker(10, loadState().games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
 
   let roundIndex = 0;
+  let selectedHueMode = 'auto';
   let dailyResults = [];
   let timerId = 0;
   let rafId = 0;
@@ -222,14 +238,32 @@ export function mountHoldTheHue({ shell, meta, mode, onSwitchMode, onBackHome, o
       return;
     }
 
-    const ch = mode === 'classic' ? dailyRounds[roundIndex] : buildEndlessRound(roundIndex, adaptive.tier);
+    const ch = mode === 'classic' ? dailyRounds[roundIndex] : buildEndlessRound(roundIndex, adaptive.tier, selectedHueMode);
     const viewSec = (ch.viewMs / 1000).toFixed(1);
+
+    if (mode === 'endless') {
+      shell.subbar.appendChild(el('div', { class: 'level-strip' }, HUE_MODES.map((hm) =>
+        el('button', {
+          type: 'button',
+          class: `level-chip ${selectedHueMode === hm.id ? 'is-active' : ''}`,
+          text: hm.label,
+          onClick: () => {
+            if (selectedHueMode !== hm.id) {
+              selectedHueMode = hm.id;
+              startRound();
+            }
+          },
+        })
+      )));
+    }
 
     shell.subbar.appendChild(el('span', {
       class: 'pill pill-accent',
       text: ch.kind === 'sequence'
         ? `${ch.targets.length}-Colour Sequence (${viewSec}s)`
-        : `${viewSec}s ${ch.muted ? 'Muted Shade' : 'Colour'} Memory`,
+        : (ch.kind === 'complement'
+            ? `Complement 180° (${viewSec}s)`
+            : (ch.kind === 'gradient' ? 'Gradient Midpoint' : `${viewSec}s ${ch.muted ? 'Muted Shade' : 'Colour'} Memory`)),
     }));
     if (mode === 'endless') {
       shell.subbar.appendChild(el('span', { class: 'pill', text: `Tier ${adaptive.tier} • Elo ${adaptive.skill}` }));
@@ -305,37 +339,32 @@ export function mountHoldTheHue({ shell, meta, mode, onSwitchMode, onBackHome, o
       }));
     };
 
-    if (ch.kind === 'single') {
-      shell.setInstruction(`Study the swatch for ${viewSec} seconds, then recreate it with HSL sliders.`);
-      const wrap = el('div', { class: 'hue-swatch-stage' });
-      const swatch = el('div', {
-        class: 'hue-big-swatch',
-        style: `background-color: ${hslCss(ch.target)};`,
-      });
-      const timerFill = el('div', { class: 'hue-timer-fill' });
-      const timerTrack = el('div', { class: 'hue-timer-track' }, [timerFill]);
-      const hint = el('div', { class: 'setting-desc', text: `Memorize this colour (${viewSec}s)…` });
+    if (ch.kind === 'single' || ch.kind === 'complement' || ch.kind === 'gradient') {
+      const isComplement = ch.kind === 'complement';
+      const isGradient = ch.kind === 'gradient';
+      shell.setInstruction(
+        isGradient
+          ? 'Dial the exact midpoint colour that bridges Left and Right.'
+          : (isComplement
+              ? `Study this swatch (${viewSec}s), then dial its 180° Complementary Opposite!`
+              : `Study the swatch for ${viewSec} seconds, then recreate it with HSL sliders.`)
+      );
 
-      wrap.append(swatch, timerTrack, hint);
-      shell.stage.innerHTML = '';
-      shell.stage.appendChild(wrap);
-
-      const startAt = performance.now();
-      const tickBar = (now) => {
-        const pctLeft = Math.max(0, 1 - (now - startAt) / ch.viewMs);
-        timerFill.style.transform = `scaleX(${pctLeft})`;
-        if (pctLeft > 0) rafId = requestAnimationFrame(tickBar);
-      };
-      rafId = requestAnimationFrame(tickBar);
-
-      timerId = setTimeout(() => {
-        cancelAnimationFrame(rafId);
-        // Enter recall phase
+      const buildSliderRecallUi = (wrap) => {
         const user = { h: 180, s: 50, l: 50 };
         const userSwatch = el('div', {
           class: 'hue-big-swatch',
-          style: `background-color: ${hslCss(user)}; height: 130px;`,
+          style: `background-color: ${hslCss(user)}; height: 120px;`,
         });
+
+        const anchorStrip = isGradient
+          ? el('div', { class: 'hue-seq-slots', style: 'grid-template-columns: 1fr 1fr 1fr;' }, [
+              el('div', { class: 'hue-seq-slot is-filled', style: `height:74px;background:${hslCss(ch.left)};` }),
+              userSwatch,
+              el('div', { class: 'hue-seq-slot is-filled', style: `height:74px;background:${hslCss(ch.right)};` }),
+            ])
+          : null;
+        if (isGradient) userSwatch.style.height = '74px';
 
         const hSlider = el('input', {
           type: 'range', min: '0', max: '359', value: String(user.h),
@@ -384,7 +413,7 @@ export function mountHoldTheHue({ shell, meta, mode, onSwitchMode, onBackHome, o
             const compare = el('div', { class: 'hue-compare-pair' }, [
               el('div', { class: 'hue-compare-box' }, [
                 el('div', { class: 'hue-compare-color', style: `background:${hslCss(ch.target)};` }),
-                el('div', { class: 'hue-compare-meta mono', text: `Target: ${ch.target.h}° ${ch.target.s}% ${ch.target.l}%` }),
+                el('div', { class: 'hue-compare-meta mono', text: `Target: ${Math.round(ch.target.h)}° ${ch.target.s}% ${ch.target.l}%` }),
               ]),
               el('div', { class: 'hue-compare-box' }, [
                 el('div', { class: 'hue-compare-color', style: `background:${hslCss(user)};` }),
@@ -398,18 +427,20 @@ export function mountHoldTheHue({ shell, meta, mode, onSwitchMode, onBackHome, o
               subline: `${matchPct.toFixed(0)}% perceptual colour match`,
               metrics: [
                 { label: 'CIE76 ΔE', value: dE.toFixed(1), highlight: true },
-                { label: 'Hue Diff', value: `${Math.min(Math.abs(user.h - ch.target.h), 360 - Math.abs(user.h - ch.target.h))}°` },
+                { label: 'Hue Diff', value: `${Math.round(Math.min(Math.abs(user.h - ch.target.h), 360 - Math.abs(user.h - ch.target.h)))}°` },
                 { label: 'Sat / Light', value: `${user.s - ch.target.s >= 0 ? '+' : ''}${user.s - ch.target.s}% / ${user.l - ch.target.l >= 0 ? '+' : ''}${user.l - ch.target.l}%` },
               ],
               visualEl: compare,
-              feedback: 'Under 3.0 ΔE is near-indistinguishable to the human eye.',
+              feedback: isComplement
+                ? '180° across the hue wheel = exact complement!'
+                : 'Under 3.0 ΔE is near-indistinguishable to the human eye.',
             });
           },
         });
 
         wrap.innerHTML = '';
         wrap.append(
-          userSwatch,
+          isGradient ? anchorStrip : userSwatch,
           el('div', { class: 'hsl-sliders' }, [
             el('div', { class: 'hsl-row' }, [
               el('div', { class: 'hsl-label-row' }, [el('span', { text: 'Hue' }), hVal]),
@@ -426,7 +457,41 @@ export function mountHoldTheHue({ shell, meta, mode, onSwitchMode, onBackHome, o
           ]),
           lockBtn
         );
-      }, ch.viewMs);
+      };
+
+      const wrap = el('div', { class: 'hue-swatch-stage' });
+      shell.stage.innerHTML = '';
+      shell.stage.appendChild(wrap);
+
+      if (isGradient) {
+        buildSliderRecallUi(wrap);
+      } else {
+        const displayColor = isComplement ? ch.base : ch.target;
+        const swatch = el('div', {
+          class: 'hue-big-swatch',
+          style: `background-color: ${hslCss(displayColor)};`,
+        });
+        const timerFill = el('div', { class: 'hue-timer-fill' });
+        const timerTrack = el('div', { class: 'hue-timer-track' }, [timerFill]);
+        const hint = el('div', {
+          class: 'setting-desc',
+          text: isComplement ? `Find its 180° opposite after ${viewSec}s…` : `Memorize this colour (${viewSec}s)…`,
+        });
+        wrap.append(swatch, timerTrack, hint);
+
+        const startAt = performance.now();
+        const tickBar = (now) => {
+          const pctLeft = Math.max(0, 1 - (now - startAt) / ch.viewMs);
+          timerFill.style.transform = `scaleX(${pctLeft})`;
+          if (pctLeft > 0) rafId = requestAnimationFrame(tickBar);
+        };
+        rafId = requestAnimationFrame(tickBar);
+
+        timerId = setTimeout(() => {
+          cancelAnimationFrame(rafId);
+          buildSliderRecallUi(wrap);
+        }, ch.viewMs);
+      }
     } else {
       // N-colour sequence challenge (3 or 4 colours)
       const slotCount = ch.targets.length;

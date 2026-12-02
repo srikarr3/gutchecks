@@ -2055,6 +2055,29 @@ button {
   padding: 10px 12px;
 }
 
+.cases-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.case-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.case-name {
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.case-detail {
+  color: var(--text-muted);
+}
+
 /* ==========================================================================
    Toast Notifications, League Pills, Gut Radar, Which Is Bigger, & Sprint
    ========================================================================== */

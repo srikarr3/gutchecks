@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gutcheck-cache-v7';
+const CACHE_NAME = 'gutcheck-cache-v8';
 
 const APP_ASSETS = [
   './',
@@ -17,7 +17,6 @@ const APP_ASSETS = [
   './js/challenge.js',
   './js/toast.js',
   './js/sprint.js',
-  './js/duel.js',
   './js/games/feel-the-time.js',
   './js/games/beat-keeper.js',
   './js/games/quick-count.js',

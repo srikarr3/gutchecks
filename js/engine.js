@@ -114,9 +114,18 @@ export const GAMES_META = [
       steps: [
         'Read the target duration (e.g. 7.30 s) and press Start.',
         'Count silently without looking at a clock, then press Stop.',
-        'Classic plays 5 IST-seeded rounds; Endless adapts to your accuracy.',
+        'Classic plays 5 IST-seeded rounds (L1 → L4); Endless adapts via Elo (T1–T10).',
       ],
-      escalation: 'Nail rounds easily to face decoy animations, ±15–25% lying clocks, and sudden mid-count pauses.',
+      cases: [
+        { name: 'L1 Blank', detail: 'Pure silent internal clock estimation.' },
+        { name: 'L2 Decoys', detail: 'Oscillating counters and floating shapes try to break your count.' },
+        { name: 'L3 Fake Clock', detail: 'Live stopwatch runs 15–35% faster or slower than reality.' },
+        { name: 'L4 Interrupt', detail: 'Random freeze overlay pauses time mid-count (pause excluded).' },
+        { name: 'L5 Echo Memory', detail: 'Target flashes briefly then hides — remember both target & elapsed time.' },
+        { name: 'L6 Chaos Combo', detail: 'Lying clock + visual decoys + sudden pause interrupt combined.' },
+        { name: 'Target Ranges', detail: 'Endless lets you filter Short (1–5s), Mid (5–12s), or Long (12–25s).' },
+      ],
+      escalation: 'Hitting Swiss Watch (≤150 ms) unlocks L2–L6 and boosts your Elo Tier.',
       ranksNote: '🟦 ≤50ms · 🟩 ≤150ms · 🟨 ≤400ms · 🟧 ≤1000ms',
     },
     iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -137,11 +146,19 @@ export const GAMES_META = [
     formatPb: (val) => (val === null || val === undefined ? '—' : `±${Math.round(val)} ms`),
     howToPlay: {
       steps: [
-        'Tap the pad once to start a 4-beat count-in (audio or visual flash).',
-        'Keep the rhythm going alone for 8 taps.',
-        'Use Visual-Flash Mode anytime if device audio has latency.',
+        'Tap the pad once to start a count-in (audio clicks or visual flash).',
+        'Keep the pulse going solo for 8 taps.',
+        'Use Visual-Flash Mode anytime if Bluetooth/device audio adds lag.',
       ],
-      escalation: 'Solved rounds push tempos from 60 to 195 BPM, introduce Off-Beat (&) taps, and double-time shifts.',
+      cases: [
+        { name: 'Pure Tempo', detail: '4 downbeat cues at 50–210 BPM, tap the next 8 beats.' },
+        { name: 'Off-Beat (&)', detail: 'Hear downbeats 1–4, then tap the syncopated "&" half-beats.' },
+        { name: 'Double-Time 2×', detail: 'Hear 4 slow beats, tap 8 eighth-notes at double speed.' },
+        { name: 'Half-Time 0.5×', detail: 'Hear 4 fast beats, tap 8 half-time beats.' },
+        { name: 'Silent Cues (3 & 4)', detail: 'Cue skips beat 3 (and 4 at high Elo) — hold rhythm across silence.' },
+        { name: '3/4 Waltz', detail: '3-beat count-in before tapping your 8 beats.' },
+      ],
+      escalation: 'Classic showcases Tempo, Off-Beat, 2×, and Silent Cue 3; Endless mixes all styles.',
       ranksNote: '🟦 ≤15ms · 🟩 ≤30ms · 🟨 ≤55ms · 🟧 ≤90ms',
     },
     iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -162,11 +179,18 @@ export const GAMES_META = [
     formatPb: (val) => (val === null || val === undefined ? '—' : `${val} dots`),
     howToPlay: {
       steps: [
-        'Check whether you need to count all dots or just one target colour.',
-        'Tap Flash Dots — they appear for less than half a second.',
-        'Endless climbs N after each exact hit and ends on your first miss.',
+        'Read the active filter rule (all dots, one colour, one shape, or large size).',
+        'Tap Flash Dots — they appear briefly (400 ms down to 130 ms).',
+        'Endless increases N after every exact hit and ends on your first miss.',
       ],
-      escalation: 'High streaks shorten flash time down to 180 ms and add 2-colour & 3-colour filter decoys with mixed sizes.',
+      cases: [
+        { name: 'Flash Count', detail: 'Pure N-dot perception with numbered verification on reveal.' },
+        { name: '2–4 Colour Filter', detail: 'Count only one target colour while ignoring up to 3 decoy colours.' },
+        { name: 'Shape Filter', detail: 'Count only Triangles, Squares, or Circles among mixed shapes.' },
+        { name: 'Size Filter', detail: 'Count only Large dots while ignoring small distractors.' },
+        { name: 'Drifting Motion', detail: 'At Tier 7+, dots drift live during the flash.' },
+      ],
+      escalation: 'Use Endless mode chips to isolate Colour, Shape, Size, or play Adaptive Mix.',
       ranksNote: '🟦 Exact · 🟩 ±1 · 🟨 ±2 · 🟧 ±3–4',
     },
     iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -189,11 +213,18 @@ export const GAMES_META = [
     formatPb: (val) => (val === null || val === undefined ? '—' : `${val.toFixed(1)}%`),
     howToPlay: {
       steps: [
-        'For segments, tap the requested fraction (50%, 1/3, 2/5, Golden Ratio).',
-        'For angles, tap or drag from the baseline ray with zero tick marks.',
-        'For Area challenges, remember doubling area requires √2× side length.',
+        'Tap or drag directly on the canvas to estimate the target.',
+        'Classic runs 5 escalating IST rounds; Endless adapts from T1 to T10.',
+        'Use Endless category chips to practice Lines, Angles, 2D Centers, or Areas.',
       ],
-      escalation: 'Clean accuracy unlocks steeply tilted lines, obtuse angles, Double It (√2), Triple It (√3), and Circle 2× Area.',
+      cases: [
+        { name: 'Line Ratios', detail: 'Midpoint (50%), Thirds (1/3), 2/5, 3/8, 1/6, and Golden Ratio (φ ≈ 61.8%) on tilted segments.' },
+        { name: 'Angle & Bisector', detail: 'Estimate unticked angles (8°–174°) or bisect between two given rays.' },
+        { name: 'Circle Center', detail: 'Find the exact 2D center of an unmarked circle.' },
+        { name: 'Triangle Centroid', detail: 'Locate the 2D center of mass inside an arbitrary triangle.' },
+        { name: 'Area Scaling (√)', detail: 'Double It (√2×), Triple It (√3×), Quad It (2×), Half It (1/√2×), & Circle 2×/3×.' },
+      ],
+      escalation: 'Clean precision unlocks steeper tilts, 2D centroids, and √n area traps.',
       ranksNote: '🟦 ≤1.0% · 🟩 ≤2.5% · 🟨 ≤5.0% · 🟧 ≤10.0%',
     },
     iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -215,11 +246,17 @@ export const GAMES_META = [
     formatPb: (val) => (val === null || val === undefined ? '—' : `${val.toFixed(1)} ΔE`),
     howToPlay: {
       steps: [
-        'Memorize the colour swatch before the countdown bar finishes.',
-        'Tune Hue, Saturation, and Lightness sliders to match it.',
-        'In Sequence rounds, tap the swatches in exact left-to-right order.',
+        'Study the colour swatch (or pair) before it hides.',
+        'Tune Hue, Saturation, and Lightness sliders to match the target.',
+        'Scored using CIE76 perceptual colour distance (ΔE*ab).',
       ],
-      escalation: 'Solving easily drops study time from 3.0s → 1.5s → 1.0s, adds muted shades, and expands to 3- & 4-colour sequences.',
+      cases: [
+        { name: 'Memory Match', detail: '3.0s → 1.5s → 700ms single-swatch recall including muted shades.' },
+        { name: 'Complement 180°', detail: 'Study a colour, then dial its exact opposite across the hue wheel.' },
+        { name: 'Gradient Gap', detail: 'Bridge two anchor colours by dialing the exact perceptual midpoint.' },
+        { name: 'Sequence Order', detail: 'Recall 3, 4, or 5 colours in left-to-right order among tight decoys.' },
+      ],
+      escalation: 'High Elo cuts study time down to 0.7s, uses near-grayscale shades, and expands to 5-colour sequences.',
       ranksNote: '🟦 ≤3.0 ΔE · 🟩 ≤7.0 · 🟨 ≤14.0 · 🟧 ≤25.0',
     },
     iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -244,10 +281,17 @@ export const BONUS_GAMES_META = [
     howToPlay: {
       steps: [
         'Press Launch Ball to watch it travel toward the black Blind Zone.',
-        'Keep tracking its speed or acceleration inside the hidden tunnel.',
-        'Tap the instant its center crosses the green target gate.',
+        'Track its motion inside the tunnel and tap when it crosses the green gate.',
+        'Pick any physics curve directly in Endless or let Adaptive Mix choose.',
       ],
-      escalation: 'Accuracy shrinks the visible runway down to 25% and switches between linear, gravity acceleration, and friction drag.',
+      cases: [
+        { name: 'Linear', detail: 'Constant velocity — steady internal rhythm.' },
+        { name: 'Gravity', detail: 'Ball accelerates into the tunnel (t^1.6 to t^2.05).' },
+        { name: 'Friction', detail: 'Ball decelerates smoothly inside the tunnel (t^0.52).' },
+        { name: 'Pendulum Ease', detail: 'Smooth S-curve: speeds up in the middle, glides at the ends.' },
+        { name: 'Wall Rebound', detail: 'Bounces off the far right wall and hits the gate on the return!' },
+      ],
+      escalation: 'Higher Elo shrinks the visible runway from 46% down to 14%.',
       ranksNote: '🟦 ≤35ms · 🟩 ≤80ms · 🟨 ≤160ms · 🟧 ≤320ms',
     },
     iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -270,11 +314,17 @@ export const BONUS_GAMES_META = [
     formatPb: (val) => (val === null || val === undefined ? '—' : `${val.toFixed(1)}%`),
     howToPlay: {
       steps: [
-        'Check each block’s weight and how far it sits from the ends.',
-        'Heavier blocks and blocks farther out pull the balance point toward them.',
-        'Tap along the beam to place your fulcrum.',
+        'Check each block’s weight (or visual size) and distance from the ends.',
+        'Tap along the beam to place the fulcrum under the center of mass.',
+        'Classic runs 5 escalating rounds; Endless unlocks Mystery & Lift physics.',
       ],
-      escalation: 'High streaks add up to 6 blocks, wider weight ratios, and Mystery Mass rounds where numbers are hidden.',
+      cases: [
+        { name: 'Standard Weights', detail: '2 to 7 numbered blocks with varied torque leverage.' },
+        { name: 'Mystery Mass', detail: 'Numbers hidden — judge each block’s mass purely by its area.' },
+        { name: '↑ Lift Balloon', detail: 'Upward buoyancy block pulls up while weights push down.' },
+        { name: 'Weighted Beam', detail: 'Tapered plank has built-in heavy mass on one side.' },
+      ],
+      escalation: 'Solved rounds add up to 7 blocks and combine Mystery Mass with upward Lift.',
       ranksNote: '🟦 ≤1.0% · 🟩 ≤2.5% · 🟨 ≤5.0% · 🟧 ≤10.0%',
     },
     iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -298,10 +348,16 @@ export const BONUS_GAMES_META = [
     howToPlay: {
       steps: [
         'Two contrasting shapes appear side by side.',
-        'Tap the shape with the larger total area as fast as you can.',
-        'Wrong picks score Sundial; accurate fast picks climb your Elo.',
+        'Tap the shape with the larger total area as fast as possible (or use ← / →).',
+        'Wrong picks score Sundial; fast accurate picks climb your Elo.',
       ],
-      escalation: 'Higher Elo shrinks area gaps from 35% down to 3%, rotates polygons, and swaps in dot clusters.',
+      cases: [
+        { name: 'Basic Polygons', detail: 'Circles, squares, equilateral triangles, diamonds & tilted rectangles.' },
+        { name: 'Hollow Ring', detail: 'Donut ring area (outer minus inner hole) vs solid shapes.' },
+        { name: '4-Dot Cluster', detail: 'Compare 4 smaller circles combined (4πr²) against a single large shape.' },
+        { name: 'L-Shape Polyomino', detail: 'Tilted L-bars challenging mental area integration.' },
+      ],
+      escalation: 'Higher Elo shrinks area gaps from 35% down to 3.5%.',
       ranksNote: '🟦 ≤650ms · 🟩 ≤1100ms · 🟨 ≤1700ms · 🟧 >1700ms',
     },
     iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">

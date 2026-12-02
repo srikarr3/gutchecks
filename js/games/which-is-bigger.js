@@ -18,10 +18,11 @@ import { buildGameShareText } from '../share.js';
 import { createChallengePayload, createChallengeUrl } from '../challenge.js';
 
 const BIGGER_THRESHOLDS = [650, 1100, 1700, 2600];
-const SHAPE_TYPES = ['circle', 'square', 'triangle', 'rect', 'diamond'];
+const BASIC_SHAPES = ['circle', 'square', 'triangle', 'rect', 'diamond'];
+const ALL_SHAPES = ['circle', 'square', 'triangle', 'rect', 'diamond', 'ring', 'cluster', 'lshape'];
 
 export function buildAreaPair(rng, tier = 1, isClassic = false, roundIdx = 0) {
-  const baseArea = rng.range(4400, 7400);
+  const baseArea = rng.range(4400, 7000);
   const minGap = isClassic ? Math.max(1.07, 1.24 - roundIdx * 0.04) : Math.max(1.035, 1.28 - (tier - 1) * 0.03);
   const maxGap = isClassic ? Math.max(1.12, 1.32 - roundIdx * 0.04) : Math.max(1.07, 1.38 - (tier - 1) * 0.032);
   const factor = rng.range(minGap, maxGap);
@@ -30,10 +31,11 @@ export function buildAreaPair(rng, tier = 1, isClassic = false, roundIdx = 0) {
   const areaA = leftBigger ? baseArea * factor : baseArea;
   const areaB = leftBigger ? baseArea : baseArea * factor;
 
-  const typeA = rng.pick(SHAPE_TYPES);
-  let typeB = rng.pick(SHAPE_TYPES);
+  const pool = (isClassic && roundIdx >= 3) || tier >= 2 ? ALL_SHAPES : BASIC_SHAPES;
+  const typeA = rng.pick(pool);
+  let typeB = rng.pick(pool);
   if (typeB === typeA) {
-    typeB = SHAPE_TYPES[(SHAPE_TYPES.indexOf(typeA) + rng.int(1, 4)) % SHAPE_TYPES.length];
+    typeB = pool[(pool.indexOf(typeA) + rng.int(1, pool.length - 1)) % pool.length];
   }
 
   return {
@@ -61,6 +63,47 @@ export function renderShapeSvg(spec, colorHex) {
     shape.setAttribute('cx', cx);
     shape.setAttribute('cy', cy);
     shape.setAttribute('r', r.toFixed(1));
+  } else if (spec.type === 'ring') {
+    // Hollow ring: innerR = 0.52 * outerR -> area = pi * outerR^2 * (1 - 0.52^2)
+    const outerR = Math.sqrt(area / (Math.PI * 0.7296));
+    const innerR = outerR * 0.52;
+    const d = [
+      `M ${cx - outerR} ${cy}`,
+      `a ${outerR} ${outerR} 0 1 0 ${outerR * 2} 0`,
+      `a ${outerR} ${outerR} 0 1 0 ${-outerR * 2} 0`,
+      `M ${cx - innerR} ${cy}`,
+      `a ${innerR} ${innerR} 0 1 1 ${innerR * 2} 0`,
+      `a ${innerR} ${innerR} 0 1 1 ${-innerR * 2} 0`,
+    ].join(' ');
+    shape = document.createElementNS(ns, 'path');
+    shape.setAttribute('d', d);
+    shape.setAttribute('fill-rule', 'evenodd');
+  } else if (spec.type === 'cluster') {
+    // 4 equal circles totaling `area`
+    const r = Math.sqrt(area / (4 * Math.PI));
+    const off = r * 1.32;
+    const g = document.createElementNS(ns, 'g');
+    for (const [dx, dy] of [[-off, -off], [off, -off], [-off, off], [off, off]]) {
+      const c = document.createElementNS(ns, 'circle');
+      c.setAttribute('cx', (cx + dx).toFixed(1));
+      c.setAttribute('cy', (cy + dy).toFixed(1));
+      c.setAttribute('r', r.toFixed(1));
+      c.setAttribute('fill', colorHex);
+      c.setAttribute('fill-opacity', '0.88');
+      c.setAttribute('stroke', 'currentColor');
+      c.setAttribute('stroke-width', '2.5');
+      g.appendChild(c);
+    }
+    svg.appendChild(g);
+    return svg;
+  } else if (spec.type === 'lshape') {
+    // 3 equal squares joined as an L: area = 3 * s^2
+    const s = Math.sqrt(area / 3);
+    const x0 = cx - s;
+    const y0 = cy - s;
+    shape = document.createElementNS(ns, 'polygon');
+    shape.setAttribute('points', `${x0},${y0} ${x0 + s},${y0} ${x0 + s},${y0 + s} ${x0 + 2 * s},${y0 + s} ${x0 + 2 * s},${y0 + 2 * s} ${x0},${y0 + 2 * s}`);
+    shape.setAttribute('transform', `rotate(${(spec.rot * 0.4).toFixed(1)} ${cx} ${cy})`);
   } else if (spec.type === 'square') {
     const s = Math.sqrt(area);
     shape = document.createElementNS(ns, 'rect');

@@ -25,7 +25,6 @@ import { openCalibrationModal } from './calibration.js';
 import { parseChallengeHash, clearChallengeHash } from './challenge.js';
 import { showToast } from './toast.js';
 import { mountGutSprint } from './sprint.js';
-import { mountPassAndPlay } from './duel.js';
 import { mountFeelTheTime } from './games/feel-the-time.js';
 import { mountBeatKeeper } from './games/beat-keeper.js';
 import { mountQuickCount } from './games/quick-count.js';
@@ -266,9 +265,20 @@ function openHowToPlayModal(meta) {
         el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Close', onClick: close }),
       ]),
       el('ol', { class: 'howto-list' }, guide.steps.map((step) => el('li', { text: step }))),
+      Array.isArray(guide.cases) && guide.cases.length
+        ? el('div', { class: 'howto-box', style: 'margin-bottom:10px;' }, [
+            el('div', { class: 'metric-label', style: 'margin-bottom:6px;', text: `Cases & Levels (${guide.cases.length})` }),
+            el('div', { class: 'cases-list' }, guide.cases.map((c) =>
+              el('div', { class: 'case-item' }, [
+                el('strong', { class: 'case-name', text: c.name }),
+                el('span', { class: 'case-detail', text: c.detail }),
+              ])
+            )),
+          ])
+        : null,
       guide.escalation
         ? el('div', { class: 'howto-box' }, [
-            el('div', { class: 'metric-label', text: 'Adaptive Escalation (Endless)' }),
+            el('div', { class: 'metric-label', text: 'Classic vs Endless Config' }),
             el('div', { class: 'setting-desc', style: 'margin-top:4px;color:var(--text);', text: guide.escalation }),
           ])
         : null,
@@ -399,16 +409,9 @@ function renderHome() {
     onClick: () => openSprint(),
   });
 
-  const duelBtn = el('button', {
-    type: 'button',
-    class: 'btn btn-secondary btn-lg',
-    text: '1v1 Pass & Play',
-    onClick: () => openPassAndPlay(),
-  });
-
   const mysteryBtn = el('button', {
     type: 'button',
-    class: 'btn btn-ghost btn-lg',
+    class: 'btn btn-secondary btn-lg',
     text: 'Mystery Spin',
     onClick: () => {
       const pick = createEntropyRng().pick(ALL_GAMES_META);
@@ -462,9 +465,9 @@ function renderHome() {
       el('h1', { class: 'hero-title', text: 'How good is your gut feeling?' }),
       el('p', {
         class: 'hero-desc',
-        text: 'Timing, rhythm, vision, geometry, colour & physics — race a 60s Sprint, duel 1v1, or play Classic.',
+        text: 'Timing, rhythm, vision, geometry, colour & physics — play today’s Classic set, 60s Sprint, or adaptive Endless.',
       }),
-      el('div', { class: 'hero-cta-row' }, [heroPrimaryBtn, sprintBtn, duelBtn, mysteryBtn]),
+      el('div', { class: 'hero-cta-row' }, [heroPrimaryBtn, sprintBtn, mysteryBtn]),
     ]),
     el('aside', { class: 'hero-toy-card', 'aria-label': 'Your Gut Meter' }, [
       el('div', { class: 'gut-gauge-wrap' }, [
@@ -534,11 +537,13 @@ function renderHome() {
     });
 
     const lg = getLeague(g.elo || 1000);
+    const caseCount = meta.howToPlay?.cases?.length || 0;
     const metaChips = [
       el('span', { class: 'league-dot-pill', style: `--lg-color:${lg.color};`, text: `${lg.name} · ${g.elo || 1000}` }),
+      caseCount ? el('span', { text: `${caseCount} Cases` }) : null,
       el('span', { text: `PB: ${meta.formatPb(g.personalBest)}` }),
       el('span', { text: `Run: ${g.bestRunStreak || 0}` }),
-    ];
+    ].filter(Boolean);
     if (gameStreak > 0) {
       metaChips.push(el('span', { text: '•' }), el('span', { text: `${gameStreak}d` }));
     }
@@ -671,9 +676,10 @@ function renderHome() {
       el('div', {}, [
         el('div', { class: 'game-card-meta' }, [
           el('span', { class: 'league-dot-pill', style: `--lg-color:${lg.color};`, text: `${lg.name} · ${g.elo || 1000}` }),
+          meta.howToPlay?.cases?.length ? el('span', { text: `${meta.howToPlay.cases.length} Cases` }) : null,
           el('span', { text: `PB: ${meta.formatPb(g.personalBest)}` }),
           el('span', { text: `Run: ${g.bestRunStreak || 0}` }),
-        ]),
+        ].filter(Boolean)),
         el('div', { class: 'game-card-foot', style: 'margin-top:12px;' }, [
           el('button', {
             type: 'button',
@@ -737,19 +743,6 @@ function openSprint(challenge = null) {
   });
 }
 
-function openPassAndPlay() {
-  if (activeCleanup) {
-    activeCleanup();
-    activeCleanup = null;
-  }
-  clearCountdown();
-  currentRoute = { view: 'duel', gameId: 'duel', mode: 'duel' };
-  activeCleanup = mountPassAndPlay({
-    container: appEl,
-    onBackHome: renderHome,
-  });
-}
-
 function openGame(gameId, rawMode = 'classic', challenge = null, { quietToast = false } = {}) {
   const mode = rawMode === 'daily' ? 'classic' : rawMode;
   if (activeCleanup) {
@@ -802,6 +795,12 @@ renderHome();
 window.addEventListener('hashchange', () => {
   if (parseChallengeHash()) {
     renderHome();
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && modalRoot.innerHTML !== '') {
+    modalRoot.innerHTML = '';
   }
 });
 
