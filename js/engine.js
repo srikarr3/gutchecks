@@ -1,6 +1,7 @@
 import { copyShareText } from './share.js';
 import { playRankSound, playNewPbFanfare } from './audio.js';
 import { launchConfetti } from './celebrate.js';
+import { showToast } from './toast.js';
 
 export const RANKS = {
   ATOMIC: { index: 0, tier: 'atomic', label: 'Atomic', emoji: '🟦', accurate: true },
@@ -28,13 +29,29 @@ export function prefersReducedMotion() {
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+export const LEAGUES = [
+  { name: 'Bronze', min: 0, color: '#C27C43' },
+  { name: 'Silver', min: 1100, color: '#64748B' },
+  { name: 'Gold', min: 1300, color: '#D99B06' },
+  { name: 'Platinum', min: 1550, color: '#0891B2' },
+  { name: 'Master', min: 1850, color: '#7C3AED' },
+  { name: 'Grandmaster', min: 2200, color: '#E11D48' },
+];
+
+export function getLeague(elo = 1000) {
+  let active = LEAGUES[0];
+  for (const lg of LEAGUES) {
+    if (elo >= lg.min) active = lg;
+  }
+  return active;
+}
+
 /**
  * Elo-inspired Adaptive Skill Engine for Endless mode.
- * Computes continuous skill rating (1000..2800+), streak multiplier,
- * Tier (1..maxTier), and normalized difficulty scalar d in [0, 1.8].
+ * Supports persisted starting Elo, streak multipliers, and League promotion callbacks.
  */
-export function createAdaptiveTracker(maxTier = 10) {
-  let skill = 1000;
+export function createAdaptiveTracker(maxTier = 10, initialElo = 1000, onEloChange = null) {
+  let skill = Number.isFinite(initialElo) ? initialElo : 1000;
   let streak = 0;
   let lastDelta = 0;
 
@@ -46,11 +63,13 @@ export function createAdaptiveTracker(maxTier = 10) {
   return {
     get skill() { return Math.round(skill); },
     get tier() { return getTier(); },
+    get league() { return getLeague(skill); },
     get difficulty() { return Math.max(0, (skill - 1000) / 1000); },
     get streak() { return streak; },
     get lastDelta() { return lastDelta; },
     record(rank) {
       if (!rank) return getTier();
+      const prevLeague = getLeague(skill).name;
       const baseDeltas = [145, 80, 18, -55, -125];
       const base = baseDeltas[rank.index] ?? 0;
 
@@ -60,10 +79,16 @@ export function createAdaptiveTracker(maxTier = 10) {
         streak = 0;
       }
 
-      // Combo multiplier accelerates difficulty quickly when solved easily
       const mult = base > 0 ? 1 + Math.min(0.85, (streak - 1) * 0.18) : 1;
       lastDelta = Math.round(base * mult);
-      skill = Math.max(900, Math.min(2800, skill + lastDelta));
+      skill = Math.max(850, Math.min(2800, skill + lastDelta));
+      const nextLeague = getLeague(skill).name;
+      if (typeof onEloChange === 'function') {
+        onEloChange(Math.round(skill), prevLeague !== nextLeague ? nextLeague : null);
+      }
+      if (prevLeague !== nextLeague && lastDelta > 0) {
+        showToast(`Promoted to ${nextLeague} League!`, { tone: 'accent' });
+      }
       return getTier();
     },
     reset() {
@@ -257,6 +282,31 @@ export const BONUS_GAMES_META = [
       <rect x="8" y="11" width="8" height="8" rx="2" fill="currentColor"/>
       <rect x="25" y="14" width="6" height="5" rx="1.5" fill="currentColor" opacity="0.7"/>
       <path d="M20 22l-5 10h10l-5-10Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+    </svg>`,
+  },
+  {
+    id: 'which-is-bigger',
+    name: 'Which Is Bigger?',
+    shortName: 'Bigger',
+    isBonus: true,
+    tagline: 'Spot the larger shape area in a split second.',
+    instruction: 'Compare both shapes and tap whichever one has the larger area.',
+    colorToken: 'bigger',
+    pbUnit: 'ms',
+    higherIsBetter: false,
+    formatPb: (val) => (val === null || val === undefined ? '—' : `${Math.round(val)} ms`),
+    howToPlay: {
+      steps: [
+        'Two contrasting shapes appear side by side.',
+        'Tap the shape with the larger total area as fast as you can.',
+        'Wrong picks score Sundial; accurate fast picks climb your Elo.',
+      ],
+      escalation: 'Higher Elo shrinks area gaps from 35% down to 3%, rotates polygons, and swaps in dot clusters.',
+      ranksNote: '🟦 ≤650ms · 🟩 ≤1100ms · 🟨 ≤1700ms · 🟧 >1700ms',
+    },
+    iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <circle cx="13" cy="20" r="8" stroke="currentColor" stroke-width="2.75"/>
+      <rect x="23" y="11" width="12" height="18" rx="3" fill="currentColor" opacity="0.28" stroke="currentColor" stroke-width="2.75"/>
     </svg>`,
   },
 ];
@@ -476,6 +526,7 @@ export function renderResultCard({
     shareBtn.addEventListener('click', async () => {
       const res = await copyShareText(shareText, { onFallback: onShareFallback });
       if (res.ok) {
+        showToast('Result copied to clipboard!', { tone: 'success' });
         const orig = shareBtn.textContent;
         shareBtn.textContent = 'Copied!';
         setTimeout(() => { shareBtn.textContent = orig; }, 1800);
@@ -493,6 +544,7 @@ export function renderResultCard({
     duelBtn.addEventListener('click', async () => {
       const res = await copyShareText(challengeUrl, { onFallback: onShareFallback });
       if (res.ok) {
+        showToast('Challenge link copied!', { tone: 'accent' });
         duelBtn.textContent = 'Challenge Link Copied!';
         setTimeout(() => { duelBtn.textContent = 'Challenge Friend'; }, 2000);
       }
@@ -564,6 +616,7 @@ export function renderDailySummaryCard({
   shareBtn.addEventListener('click', async () => {
     const res = await copyShareText(shareText, { onFallback: onShareFallback });
     if (res.ok) {
+      showToast('Score card copied!', { tone: 'success' });
       shareBtn.textContent = 'Copied to Clipboard!';
       setTimeout(() => { shareBtn.textContent = 'Copy Share Card'; }, 2000);
     }
@@ -662,6 +715,96 @@ export function createSignedSparklineSvg(values, { width = 320, height = 74, max
     dot.setAttribute('fill', Math.abs(p.v) <= 2 ? 'var(--rank-swiss)' : 'var(--accent)');
     svg.appendChild(dot);
   }
+
+  return svg;
+}
+
+/**
+ * 5-Axis Gut Radar SVG chart showing player strengths across core senses.
+ */
+export function createGutRadarSvg(axes, { size = 210 } = {}) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  svg.setAttribute('class', 'gut-radar-svg');
+  svg.setAttribute('aria-label', '5-axis intuition radar chart');
+
+  const cx = size / 2;
+  const cy = size / 2;
+  const radius = size * 0.34;
+  const count = axes.length;
+
+  const ptAt = (idx, scale) => {
+    const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / count;
+    return {
+      x: cx + Math.cos(angle) * radius * scale,
+      y: cy + Math.sin(angle) * radius * scale,
+    };
+  };
+
+  // Concentric pentagon rings
+  for (const ringScale of [0.33, 0.66, 1.0]) {
+    const pts = axes.map((_, i) => {
+      const p = ptAt(i, ringScale);
+      return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+    }).join(' ');
+    const poly = document.createElementNS(ns, 'polygon');
+    poly.setAttribute('points', pts);
+    poly.setAttribute('fill', 'none');
+    poly.setAttribute('stroke', 'currentColor');
+    poly.setAttribute('stroke-opacity', ringScale === 1 ? '0.24' : '0.12');
+    poly.setAttribute('stroke-width', '1.25');
+    svg.appendChild(poly);
+  }
+
+  // Axis spokes + labels
+  axes.forEach((ax, i) => {
+    const outer = ptAt(i, 1);
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', cx);
+    line.setAttribute('y1', cy);
+    line.setAttribute('x2', outer.x.toFixed(1));
+    line.setAttribute('y2', outer.y.toFixed(1));
+    line.setAttribute('stroke', 'currentColor');
+    line.setAttribute('stroke-opacity', '0.14');
+    svg.appendChild(line);
+
+    const lblPt = ptAt(i, 1.24);
+    const txt = document.createElementNS(ns, 'text');
+    txt.setAttribute('x', lblPt.x.toFixed(1));
+    txt.setAttribute('y', (lblPt.y + 3).toFixed(1));
+    txt.setAttribute('text-anchor', 'middle');
+    txt.setAttribute('font-size', '10.5');
+    txt.setAttribute('font-weight', '800');
+    txt.setAttribute('fill', 'currentColor');
+    txt.setAttribute('opacity', '0.82');
+    txt.textContent = ax.label;
+    svg.appendChild(txt);
+  });
+
+  // Data polygon
+  const dataPts = axes.map((ax, i) => {
+    const p = ptAt(i, Math.max(0.1, Math.min(1, ax.value)));
+    return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+  }).join(' ');
+  const shape = document.createElementNS(ns, 'polygon');
+  shape.setAttribute('points', dataPts);
+  shape.setAttribute('fill', 'var(--accent)');
+  shape.setAttribute('fill-opacity', '0.26');
+  shape.setAttribute('stroke', 'var(--accent)');
+  shape.setAttribute('stroke-width', '2.5');
+  shape.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(shape);
+
+  axes.forEach((ax, i) => {
+    const p = ptAt(i, Math.max(0.1, Math.min(1, ax.value)));
+    const dot = document.createElementNS(ns, 'circle');
+    dot.setAttribute('cx', p.x.toFixed(1));
+    dot.setAttribute('cy', p.y.toFixed(1));
+    dot.setAttribute('r', '3.5');
+    dot.setAttribute('fill', 'var(--accent)');
+    svg.appendChild(dot);
+  });
 
   return svg;
 }

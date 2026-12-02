@@ -13,6 +13,7 @@ export const GAME_IDS = [
 export const BONUS_GAME_IDS = [
   'blind-drop',
   'balance-point',
+  'which-is-bigger',
 ];
 
 export const ALL_GAME_IDS = [...GAME_IDS, ...BONUS_GAME_IDS];
@@ -21,6 +22,7 @@ function defaultGameState() {
   return {
     personalBest: null,
     bestDailyMetric: null,
+    elo: 1000,
     unlockedLevel: 1,
     currentRunStreak: 0,
     bestRunStreak: 0,
@@ -54,6 +56,9 @@ export function createDefaultState() {
       dailyStreak: 0,
       bestDailyStreak: 0,
       lastDailyDate: null,
+      sprintBest: 0,
+      duelWins: 0,
+      duelPlayed: 0,
     },
     feelTheTimeBias: [],
     games,
@@ -278,8 +283,36 @@ export function resetAllData() {
   return fresh;
 }
 
+export function updateGameElo(gameId, newElo) {
+  return updateState((state) => {
+    const g = state.games[gameId];
+    if (g && Number.isFinite(newElo)) {
+      g.elo = Math.max(800, Math.min(2800, Math.round(newElo)));
+    }
+  });
+}
+
+export function recordSprintBest(score) {
+  let isNewBest = false;
+  updateState((state) => {
+    const prev = state.overall.sprintBest || 0;
+    if (score > prev) {
+      state.overall.sprintBest = score;
+      isNewBest = true;
+    }
+  });
+  return isNewBest;
+}
+
+export function recordDuelResult(won) {
+  return updateState((state) => {
+    state.overall.duelPlayed = (state.overall.duelPlayed || 0) + 1;
+    if (won) state.overall.duelWins = (state.overall.duelWins || 0) + 1;
+  });
+}
+
 /**
- * Compute an overall Arcade Gut Rating (0-1000), archetype title, and earned badges.
+ * Compute an overall Arcade Gut Rating (0-1000), archetype title, radar axes, and earned badges.
  */
 export function computeGutProfile(state, todayKey = getIstDateKey()) {
   const g = state.games || {};
@@ -298,6 +331,13 @@ export function computeGutProfile(state, todayKey = getIstDateKey()) {
   const huePts = scoreForLower(g['hold-the-hue']?.personalBest, 2.5, 30);
 
   const rating = timePts + beatPts + countPts + splitPts + huePts;
+  const radarAxes = [
+    { label: 'Time', value: Math.max(0.12, timePts / 200) },
+    { label: 'Rhythm', value: Math.max(0.12, beatPts / 200) },
+    { label: 'Vision', value: Math.max(0.12, countPts / 200) },
+    { label: 'Geometry', value: Math.max(0.12, splitPts / 200) },
+    { label: 'Colour', value: Math.max(0.12, huePts / 200) },
+  ];
   const totalPlayed = ALL_GAME_IDS.reduce((s, id) => s + (g[id]?.totalPlayed || 0), 0);
   const dailyDone = getDailyProgress(state, todayKey).completedCount;
 
@@ -341,7 +381,7 @@ export function computeGutProfile(state, todayKey = getIstDateKey()) {
     {
       id: 'daily-sweep',
       name: 'Daily Sweep',
-      desc: 'Complete all 5 Daily games',
+      desc: 'Complete all 5 Classic games',
       earned: dailyDone === GAME_IDS.length || Object.keys(g['feel-the-time']?.dailyCompletions || {}).some((d) =>
         GAME_IDS.every((id) => Boolean(g[id]?.dailyCompletions?.[d]))
       ),
@@ -351,6 +391,8 @@ export function computeGutProfile(state, todayKey = getIstDateKey()) {
   return {
     rating,
     title,
+    radarAxes,
+    sprintBest: state.overall?.sprintBest || 0,
     totalPlayed,
     badges,
     earnedCount: badges.filter((b) => b.earned).length,

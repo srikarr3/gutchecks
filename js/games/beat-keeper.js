@@ -9,6 +9,7 @@ import { createDailyRng, createEntropyRng, getDayNumber, getIstDateKey } from '.
 import {
   loadState,
   updateState,
+  updateGameElo,
   recordRoundAttempt,
   recordDailyCompletion,
   getEffectiveCalibrationMs,
@@ -103,7 +104,7 @@ export function mountBeatKeeper({ shell, meta, mode, onSwitchMode, onBackHome, o
   const todayKey = getIstDateKey();
   const dayNumber = getDayNumber();
   const dailyRounds = buildDailyRounds(todayKey);
-  const adaptive = createAdaptiveTracker(10);
+  const adaptive = createAdaptiveTracker(10, loadState().games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
 
   let roundIndex = 0;
   let dailyResults = [];

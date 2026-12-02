@@ -3,9 +3,11 @@ import {
   BONUS_GAMES_META,
   ALL_GAMES_META,
   getGameMeta,
+  getLeague,
   el,
   createGameShell,
   createSignedSparklineSvg,
+  createGutRadarSvg,
 } from './engine.js';
 import {
   loadState,
@@ -21,6 +23,9 @@ import { getIstDateKey, getDayNumber, getIstResetCountdown, createEntropyRng } f
 import { buildDailyOverviewShareText, copyShareText } from './share.js';
 import { openCalibrationModal } from './calibration.js';
 import { parseChallengeHash, clearChallengeHash } from './challenge.js';
+import { showToast } from './toast.js';
+import { mountGutSprint } from './sprint.js';
+import { mountPassAndPlay } from './duel.js';
 import { mountFeelTheTime } from './games/feel-the-time.js';
 import { mountBeatKeeper } from './games/beat-keeper.js';
 import { mountQuickCount } from './games/quick-count.js';
@@ -28,6 +33,7 @@ import { mountSplitIt } from './games/split-it.js';
 import { mountHoldTheHue } from './games/hold-the-hue.js';
 import { mountBlindDrop } from './games/blind-drop.js';
 import { mountBalancePoint } from './games/balance-point.js';
+import { mountWhichIsBigger } from './games/which-is-bigger.js';
 
 const GAME_MOUNTS = {
   'feel-the-time': mountFeelTheTime,
@@ -37,6 +43,7 @@ const GAME_MOUNTS = {
   'hold-the-hue': mountHoldTheHue,
   'blind-drop': mountBlindDrop,
   'balance-point': mountBalancePoint,
+  'which-is-bigger': mountWhichIsBigger,
 };
 
 const appEl = document.getElementById('app');
@@ -66,6 +73,7 @@ function toggleTheme() {
     s.settings.theme = next;
   });
   applyTheme(next);
+  showToast(`Switched to ${next} theme`, { tone: 'info', durationMs: 1600 });
   if (currentRoute.view === 'home') {
     renderHome();
   }
@@ -160,6 +168,7 @@ function openSettingsModal() {
     }
     resetAllData();
     close();
+    showToast('All local progress cleared', { tone: 'warn' });
     if (currentRoute.view === 'home') renderHome();
     else openGame(currentRoute.gameId, currentRoute.mode);
   });
@@ -374,21 +383,37 @@ function renderHome() {
   });
   inviteBtn.addEventListener('click', async () => {
     const senderTag = state.settings.playerName ? `${state.settings.playerName} invites you: ` : '';
-    const msg = `${senderTag}How good is your gut feeling? Beat my ${profile.rating}/1000 Gut Rating across 7 tiny intuition games: ${inviteUrl}`;
+    const msg = `${senderTag}How good is your gut feeling? Beat my ${profile.rating}/1000 Gut Rating across 8 tiny intuition games: ${inviteUrl}`;
     const res = await copyShareText(msg, { onFallback: openShareFallbackModal });
     if (res.ok) {
+      showToast('Invite link copied!', { tone: 'success' });
       inviteBtn.textContent = 'Invite Copied!';
       setTimeout(() => { inviteBtn.textContent = 'Invite Friends'; }, 2000);
     }
   });
 
-  const mysteryBtn = el('button', {
+  const sprintBtn = el('button', {
     type: 'button',
     class: 'btn btn-secondary btn-lg',
+    text: '60s Gut Sprint',
+    onClick: () => openSprint(),
+  });
+
+  const duelBtn = el('button', {
+    type: 'button',
+    class: 'btn btn-secondary btn-lg',
+    text: '1v1 Pass & Play',
+    onClick: () => openPassAndPlay(),
+  });
+
+  const mysteryBtn = el('button', {
+    type: 'button',
+    class: 'btn btn-ghost btn-lg',
     text: 'Mystery Spin',
     onClick: () => {
       const pick = createEntropyRng().pick(ALL_GAMES_META);
-      openGame(pick.id, 'endless');
+      showToast(`Mystery Spin: ${pick.name}!`, { tone: 'accent' });
+      openGame(pick.id, 'endless', null, { quietToast: true });
     },
   });
 
@@ -401,6 +426,7 @@ function renderHome() {
           const text = buildDailyOverviewShareText(loadState(), GAMES_META, todayKey);
           const res = await copyShareText(text, { onFallback: openShareFallbackModal });
           if (res.ok) {
+            showToast('5/5 Classic card copied!', { tone: 'success' });
             heroPrimaryBtn.textContent = 'Copied!';
             setTimeout(() => { heroPrimaryBtn.textContent = 'Share 5/5 Classic'; }, 2000);
           }
@@ -436,9 +462,9 @@ function renderHome() {
       el('h1', { class: 'hero-title', text: 'How good is your gut feeling?' }),
       el('p', {
         class: 'hero-desc',
-        text: 'Timing, rhythm, vision, geometry, colour & physics — test your intuition or spin a random challenge.',
+        text: 'Timing, rhythm, vision, geometry, colour & physics — race a 60s Sprint, duel 1v1, or play Classic.',
       }),
-      el('div', { class: 'hero-cta-row' }, [heroPrimaryBtn, mysteryBtn]),
+      el('div', { class: 'hero-cta-row' }, [heroPrimaryBtn, sprintBtn, duelBtn, mysteryBtn]),
     ]),
     el('aside', { class: 'hero-toy-card', 'aria-label': 'Your Gut Meter' }, [
       el('div', { class: 'gut-gauge-wrap' }, [
@@ -507,9 +533,10 @@ function renderHome() {
       onClick: () => openHowToPlayModal(meta),
     });
 
+    const lg = getLeague(g.elo || 1000);
     const metaChips = [
+      el('span', { class: 'league-dot-pill', style: `--lg-color:${lg.color};`, text: `${lg.name} · ${g.elo || 1000}` }),
       el('span', { text: `PB: ${meta.formatPb(g.personalBest)}` }),
-      el('span', { text: '•' }),
       el('span', { text: `Run: ${g.bestRunStreak || 0}` }),
     ];
     if (gameStreak > 0) {
@@ -549,7 +576,8 @@ function renderHome() {
 
   const challengeCallout = incomingChallenge
     ? (() => {
-        const cMeta = getGameMeta(incomingChallenge.gameId);
+        const isSprintDuel = incomingChallenge.gameId === 'sprint';
+        const cMeta = isSprintDuel ? { name: '60s Gut Sprint', colorToken: 'beat' } : getGameMeta(incomingChallenge.gameId);
         if (!cMeta) return null;
         return el('section', { class: `challenge-banner accent-${cMeta.colorToken}` }, [
           el('div', {}, [
@@ -564,7 +592,9 @@ function renderHome() {
               text: 'Accept Duel',
               onClick: () => {
                 clearChallengeHash();
-                openGame(cMeta.id, 'endless', incomingChallenge);
+                showToast(`Duel vs ${incomingChallenge.sender} accepted!`, { tone: 'accent' });
+                if (isSprintDuel) openSprint(incomingChallenge);
+                else openGame(cMeta.id, 'endless', incomingChallenge, { quietToast: true });
               },
             }),
             el('button', {
@@ -591,7 +621,7 @@ function renderHome() {
       el('div', {}, [
         el('span', { class: 'pill pill-accent', text: `Gut Rating: ${profile.rating} / 1000` }),
         el('h3', { class: 'panel-title', style: 'margin-top:8px;', text: profile.title }),
-        el('p', { class: 'panel-sub', style: 'margin-bottom:10px;', text: `${profile.totalPlayed} rounds played • ${profile.earnedCount}/${profile.badges.length} badges earned` }),
+        el('p', { class: 'panel-sub', style: 'margin-bottom:10px;', text: `${profile.totalPlayed} rounds • Sprint PB: ${profile.sprintBest} pts • ${profile.earnedCount}/${profile.badges.length} badges` }),
       ]),
       el('button', {
         type: 'button',
@@ -600,23 +630,24 @@ function renderHome() {
         onClick: () => openCalibrationModal({ modalRoot, onUpdated: renderHome }),
       }),
     ]),
-    el('div', { class: 'rating-bar-track' }, [
-      el('div', { class: 'rating-bar-fill', style: `width:${Math.min(100, Math.round((profile.rating / 1000) * 100))}%;` }),
+    el('div', { class: 'profile-visual-row' }, [
+      el('div', { class: 'radar-box' }, [createGutRadarSvg(profile.radarAxes)]),
+      el('div', { class: 'badges-grid', style: 'flex:1;' }, profile.badges.map((b) =>
+        el('div', { class: `badge-tile ${b.earned ? 'is-earned' : ''}`, title: b.desc }, [
+          el('span', { class: 'badge-tile-icon', text: b.earned ? '★' : '☆' }),
+          el('div', {}, [
+            el('div', { class: 'badge-tile-name', text: b.name }),
+            el('div', { class: 'badge-tile-desc', text: b.desc }),
+          ]),
+        ])
+      )),
     ]),
-    el('div', { class: 'badges-grid' }, profile.badges.map((b) =>
-      el('div', { class: `badge-tile ${b.earned ? 'is-earned' : ''}`, title: b.desc }, [
-        el('span', { class: 'badge-tile-icon', text: b.earned ? '★' : '☆' }),
-        el('div', {}, [
-          el('div', { class: 'badge-tile-name', text: b.name }),
-          el('div', { class: 'badge-tile-desc', text: b.desc }),
-        ]),
-      ])
-    )),
   ]);
 
   const bonusCards = BONUS_GAMES_META.map((meta) => {
     const g = state.games[meta.id];
     const dailyRec = g.dailyCompletions[todayKey];
+    const lg = getLeague(g.elo || 1000);
     const infoBtn = el('button', {
       type: 'button',
       class: 'icon-btn info-icon-btn',
@@ -639,8 +670,8 @@ function renderHome() {
       ]),
       el('div', {}, [
         el('div', { class: 'game-card-meta' }, [
+          el('span', { class: 'league-dot-pill', style: `--lg-color:${lg.color};`, text: `${lg.name} · ${g.elo || 1000}` }),
           el('span', { text: `PB: ${meta.formatPb(g.personalBest)}` }),
-          el('span', { text: '•' }),
           el('span', { text: `Run: ${g.bestRunStreak || 0}` }),
         ]),
         el('div', { class: 'game-card-foot', style: 'margin-top:12px;' }, [
@@ -691,7 +722,35 @@ function renderHome() {
   appEl.append(...homeNodes);
 }
 
-function openGame(gameId, rawMode = 'classic', challenge = null) {
+function openSprint(challenge = null) {
+  if (activeCleanup) {
+    activeCleanup();
+    activeCleanup = null;
+  }
+  clearCountdown();
+  currentRoute = { view: 'sprint', gameId: 'sprint', mode: 'sprint' };
+  activeCleanup = mountGutSprint({
+    container: appEl,
+    challenge,
+    onBackHome: renderHome,
+    onShareFallback: openShareFallbackModal,
+  });
+}
+
+function openPassAndPlay() {
+  if (activeCleanup) {
+    activeCleanup();
+    activeCleanup = null;
+  }
+  clearCountdown();
+  currentRoute = { view: 'duel', gameId: 'duel', mode: 'duel' };
+  activeCleanup = mountPassAndPlay({
+    container: appEl,
+    onBackHome: renderHome,
+  });
+}
+
+function openGame(gameId, rawMode = 'classic', challenge = null, { quietToast = false } = {}) {
   const mode = rawMode === 'daily' ? 'classic' : rawMode;
   if (activeCleanup) {
     activeCleanup();
@@ -707,6 +766,9 @@ function openGame(gameId, rawMode = 'classic', challenge = null) {
   }
 
   currentRoute = { view: 'game', gameId, mode };
+  if (!quietToast) {
+    showToast(`${meta.name} (${mode === 'classic' ? 'Classic' : 'Endless'}) started`, { tone: 'info', durationMs: 1700 });
+  }
 
   const shell = createGameShell({
     container: appEl,

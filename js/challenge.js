@@ -11,6 +11,8 @@ const VALID_GAMES = new Set([
   'hold-the-hue',
   'blind-drop',
   'balance-point',
+  'which-is-bigger',
+  'sprint',
 ]);
 
 function toBase64Url(str) {
@@ -28,8 +30,8 @@ function fromBase64Url(b64) {
   return new TextDecoder().decode(bytes);
 }
 
-export function createChallengePayload({ gameId, seed, targetMetric, higherIsBetter = false, label = '', sender = '' }) {
-  return {
+export function createChallengePayload({ gameId, seed, targetMetric, higherIsBetter = false, label = '', sender = '', scores = null }) {
+  const payload = {
     g: gameId,
     s: String(seed).slice(0, 48),
     m: Number(Number(targetMetric).toFixed(2)),
@@ -37,6 +39,10 @@ export function createChallengePayload({ gameId, seed, targetMetric, higherIsBet
     l: String(label).slice(0, 64),
     n: String(sender || 'A friend').slice(0, 24),
   };
+  if (Array.isArray(scores) && scores.length > 0) {
+    payload.r = scores.slice(0, 5).map((v) => Number(Number(v).toFixed(2)));
+  }
+  return payload;
 }
 
 export function createChallengeUrl(payload) {
@@ -62,6 +68,7 @@ export function parseChallengeHash(hashStr = typeof window !== 'undefined' ? win
       higherIsBetter: Boolean(data.h),
       label: String(data.l || ''),
       sender: String(data.n || 'A friend'),
+      scores: Array.isArray(data.r) ? data.r : null,
     };
   } catch {
     return null;

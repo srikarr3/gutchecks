@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gutcheck-cache-v5';
+const CACHE_NAME = 'gutcheck-cache-v7';
 
 const APP_ASSETS = [
   './',
@@ -15,6 +15,9 @@ const APP_ASSETS = [
   './js/audio.js',
   './js/celebrate.js',
   './js/challenge.js',
+  './js/toast.js',
+  './js/sprint.js',
+  './js/duel.js',
   './js/games/feel-the-time.js',
   './js/games/beat-keeper.js',
   './js/games/quick-count.js',
@@ -22,6 +25,7 @@ const APP_ASSETS = [
   './js/games/hold-the-hue.js',
   './js/games/blind-drop.js',
   './js/games/balance-point.js',
+  './js/games/which-is-bigger.js',
 ];
 
 self.addEventListener('install', (event) => {

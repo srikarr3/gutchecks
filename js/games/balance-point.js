@@ -8,6 +8,7 @@ import {
 import { createDailyRng, createSeededRng, createEntropyRng, getDayNumber, getIstDateKey } from '../random.js';
 import {
   loadState,
+  updateGameElo,
   recordRoundAttempt,
   recordDailyCompletion,
   getActiveStreakCount,
@@ -62,7 +63,7 @@ export function mountBalancePoint({ shell, meta, mode, challenge = null, onSwitc
   const todayKey = getIstDateKey();
   const dayNumber = getDayNumber();
   const dailyRounds = buildDailyRounds(todayKey);
-  const adaptive = createAdaptiveTracker(10);
+  const adaptive = createAdaptiveTracker(10, loadState().games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
 
   let roundIndex = 0;
   let dailyResults = [];

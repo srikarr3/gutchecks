@@ -29,6 +29,8 @@
   --drop-pastel: #E6F6FE;
   --balance-accent: #DB2777;
   --balance-pastel: #FCEAF2;
+  --bigger-accent: #0D9488;
+  --bigger-pastel: #E6FAF7;
 
   /* Rank colours */
   --rank-atomic: #2563EB;
@@ -74,6 +76,8 @@
   --drop-pastel: #142B3D;
   --balance-accent: #F472B6;
   --balance-pastel: #371A2B;
+  --bigger-accent: #2DD4BF;
+  --bigger-pastel: #13302D;
 
   --shadow-card: 0 4px 0 #090B11, 0 16px 32px -12px rgba(0, 0, 0, 0.5);
   --shadow-card-hover: 0 6px 0 #090B11, 0 20px 38px -12px rgba(0, 0, 0, 0.6);
@@ -87,6 +91,7 @@
 .accent-hue { --accent: var(--hue-accent); --pastel: var(--hue-pastel); }
 .accent-drop { --accent: var(--drop-accent); --pastel: var(--drop-pastel); }
 .accent-balance { --accent: var(--balance-accent); --pastel: var(--balance-pastel); }
+.accent-bigger { --accent: var(--bigger-accent); --pastel: var(--bigger-pastel); }
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -1828,19 +1833,6 @@ button {
    Bonus Lab, Gut Profile Badges, Challenge Duels, Blind Drop & Confetti
    ========================================================================== */
 
-.bonus-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
-  margin-bottom: 28px;
-}
-
-@media (min-width: 640px) {
-  .bonus-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
 .challenge-banner {
   background: var(--pastel);
   border: 2.5px solid var(--accent);
@@ -2061,4 +2053,179 @@ button {
   border: 1.5px solid var(--border);
   border-radius: var(--radius-md);
   padding: 10px 12px;
+}
+
+/* ==========================================================================
+   Toast Notifications, League Pills, Gut Radar, Which Is Bigger, & Sprint
+   ========================================================================== */
+
+.toast-region {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 90;
+  pointer-events: none;
+  width: min(92vw, 380px);
+}
+
+.toast-item {
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.86rem;
+  font-weight: 800;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+  animation: toast-in 170ms ease-out;
+  text-align: center;
+}
+
+.toast-success {
+  background: #10B981;
+  color: #FFFFFF;
+}
+
+.toast-accent {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+.toast-warn {
+  background: #F59E0B;
+  color: #161822;
+}
+
+.toast-item.is-leaving {
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.league-dot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.league-dot-pill::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lg-color, var(--accent));
+}
+
+.profile-visual-row {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+}
+
+@media (min-width: 580px) {
+  .profile-visual-row {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.radar-box {
+  width: 195px;
+  flex-shrink: 0;
+}
+
+.gut-radar-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.bigger-grid {
+  width: 100%;
+  max-width: 500px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.bigger-card {
+  background: var(--surface-soft);
+  border: 2.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--text);
+  box-shadow: 0 4px 0 var(--border);
+  transition: transform 110ms ease, border-color 140ms ease;
+}
+
+.bigger-card:hover:not(.is-static) {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.bigger-card.is-static {
+  cursor: default;
+}
+
+.bigger-card.is-winner {
+  border-color: var(--rank-swiss);
+  background: var(--pastel);
+}
+
+.bigger-tag {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.bigger-shape-svg {
+  width: 100%;
+  max-width: 170px;
+  height: auto;
+  display: block;
+}
+
+.sprint-flash-pill {
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--pastel);
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 800;
+  margin-bottom: 14px;
+}
+
+.bonus-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+@media (min-width: 640px) {
+  .bonus-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }

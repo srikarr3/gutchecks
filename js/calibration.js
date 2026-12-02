@@ -1,5 +1,6 @@
 import { el } from './engine.js';
 import { loadState, updateState } from './storage.js';
+import { showToast } from './toast.js';
 
 export function computeMedian(values) {
   if (!values || values.length === 0) return 0;
@@ -115,6 +116,7 @@ export function openCalibrationModal({ modalRoot, onUpdated }) {
         pad.className = 'cal-flash-pad';
         statusText.textContent = `Median Latency: ${Math.round(median)} ms`;
         subText.textContent = 'Compensation enabled! Tap pad to recalibrate anytime.';
+        showToast(`Calibration saved (${Math.round(median)} ms)`, { tone: 'success' });
         if (typeof onUpdated === 'function') onUpdated();
       } else {
         scheduleNextFlash();

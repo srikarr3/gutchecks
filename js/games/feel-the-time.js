@@ -12,6 +12,7 @@ import { createDailyRng, createSeededRng, createEntropyRng, getDayNumber, getIst
 import {
   loadState,
   updateState,
+  updateGameElo,
   recordRoundAttempt,
   recordDailyCompletion,
   recordTimeBiasSample,
@@ -63,9 +64,8 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
   const todayKey = getIstDateKey();
   const dayNumber = getDayNumber();
   const dailyTargets = generateDailyTargets(todayKey);
-  const adaptive = createAdaptiveTracker(10);
-
   let state = loadState();
+  const adaptive = createAdaptiveTracker(10, state.games[meta.id]?.elo || 1000, (newElo) => updateGameElo(meta.id, newElo));
   let selectedLevel = Math.min(state.games[meta.id].unlockedLevel || 1, 4);
   let manualLevelPinned = false;
   let roundIndex = 0;
