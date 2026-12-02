@@ -1,0 +1,667 @@
+import { copyShareText } from './share.js';
+import { playRankSound, playNewPbFanfare } from './audio.js';
+import { launchConfetti } from './celebrate.js';
+
+export const RANKS = {
+  ATOMIC: { index: 0, tier: 'atomic', label: 'Atomic', emoji: '🟦', accurate: true },
+  SWISS: { index: 1, tier: 'swiss', label: 'Swiss Watch', emoji: '🟩', accurate: true },
+  QUARTZ: { index: 2, tier: 'quartz', label: 'Quartz', emoji: '🟨', accurate: true },
+  WALL: { index: 3, tier: 'wall', label: 'Wall Clock', emoji: '🟧', accurate: false },
+  SUNDIAL: { index: 4, tier: 'sundial', label: 'Sundial', emoji: '🟥', accurate: false },
+};
+
+/**
+ * Classify a lower-is-better error metric against [atomicMax, swissMax, quartzMax, wallMax].
+ */
+export function classifyRank(errorVal, thresholds) {
+  const [t0, t1, t2, t3] = thresholds;
+  if (errorVal <= t0) return RANKS.ATOMIC;
+  if (errorVal <= t1) return RANKS.SWISS;
+  if (errorVal <= t2) return RANKS.QUARTZ;
+  if (errorVal <= t3) return RANKS.WALL;
+  return RANKS.SUNDIAL;
+}
+
+export function prefersReducedMotion() {
+  return typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Elo-inspired Adaptive Skill Engine for Endless mode.
+ * Computes continuous skill rating (1000..2800+), streak multiplier,
+ * Tier (1..maxTier), and normalized difficulty scalar d in [0, 1.8].
+ */
+export function createAdaptiveTracker(maxTier = 10) {
+  let skill = 1000;
+  let streak = 0;
+  let lastDelta = 0;
+
+  const getTier = () => {
+    const raw = Math.floor((skill - 1000) / 145) + 1;
+    return Math.max(1, Math.min(maxTier, raw));
+  };
+
+  return {
+    get skill() { return Math.round(skill); },
+    get tier() { return getTier(); },
+    get difficulty() { return Math.max(0, (skill - 1000) / 1000); },
+    get streak() { return streak; },
+    get lastDelta() { return lastDelta; },
+    record(rank) {
+      if (!rank) return getTier();
+      const baseDeltas = [145, 80, 18, -55, -125];
+      const base = baseDeltas[rank.index] ?? 0;
+
+      if (rank.index <= 1) {
+        streak += 1;
+      } else if (rank.index >= 3) {
+        streak = 0;
+      }
+
+      // Combo multiplier accelerates difficulty quickly when solved easily
+      const mult = base > 0 ? 1 + Math.min(0.85, (streak - 1) * 0.18) : 1;
+      lastDelta = Math.round(base * mult);
+      skill = Math.max(900, Math.min(2800, skill + lastDelta));
+      return getTier();
+    },
+    reset() {
+      skill = 1000;
+      streak = 0;
+      lastDelta = 0;
+    },
+  };
+}
+
+export const GAMES_META = [
+  {
+    id: 'feel-the-time',
+    name: 'Feel the Time',
+    shortName: 'Time',
+    tagline: 'Count hidden seconds by gut instinct.',
+    instruction: 'Press Start, count in silence, then press Stop at the target.',
+    colorToken: 'time',
+    pbUnit: 'ms',
+    higherIsBetter: false,
+    formatPb: (val) => (val === null || val === undefined ? '—' : `±${Math.round(val)} ms`),
+    howToPlay: {
+      steps: [
+        'Read the target duration (e.g. 7.30 s) and press Start.',
+        'Count silently without looking at a clock, then press Stop.',
+        'Classic plays 5 IST-seeded rounds; Endless adapts to your accuracy.',
+      ],
+      escalation: 'Nail rounds easily to face decoy animations, ±15–25% lying clocks, and sudden mid-count pauses.',
+      ranksNote: '🟦 ≤50ms · 🟩 ≤150ms · 🟨 ≤400ms · 🟧 ≤1000ms',
+    },
+    iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <circle cx="20" cy="22" r="13" stroke="currentColor" stroke-width="2.75"/>
+      <path d="M16 5h8M20 5v4M20 22l5.5-5.5" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"/>
+      <circle cx="20" cy="22" r="2" fill="currentColor"/>
+    </svg>`,
+  },
+  {
+    id: 'beat-keeper',
+    name: 'Beat Keeper',
+    shortName: 'Beat',
+    tagline: 'Lock onto tempo and tap 8 beats solo.',
+    instruction: 'Follow 4 cue beats, then tap the next 8 beats on tempo.',
+    colorToken: 'beat',
+    pbUnit: 'ms',
+    higherIsBetter: false,
+    formatPb: (val) => (val === null || val === undefined ? '—' : `±${Math.round(val)} ms`),
+    howToPlay: {
+      steps: [
+        'Tap the pad once to start a 4-beat count-in (audio or visual flash).',
+        'Keep the rhythm going alone for 8 taps.',
+        'Use Visual-Flash Mode anytime if device audio has latency.',
+      ],
+      escalation: 'Solved rounds push tempos from 60 to 195 BPM, introduce Off-Beat (&) taps, and double-time shifts.',
+      ranksNote: '🟦 ≤15ms · 🟩 ≤30ms · 🟨 ≤55ms · 🟧 ≤90ms',
+    },
+    iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <path d="M12 33h16l-3.5-22h-9L12 33Z" stroke="currentColor" stroke-width="2.75" stroke-linejoin="round"/>
+      <path d="M20 27l7-14" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"/>
+      <circle cx="27" cy="13" r="2.5" fill="currentColor"/>
+    </svg>`,
+  },
+  {
+    id: 'quick-count',
+    name: 'Quick Count',
+    shortName: 'Count',
+    tagline: 'Spot exact dot counts in a split-second flash.',
+    instruction: 'Watch the flash of dots, then pick the count you saw.',
+    colorToken: 'count',
+    pbUnit: 'dots',
+    higherIsBetter: true,
+    formatPb: (val) => (val === null || val === undefined ? '—' : `${val} dots`),
+    howToPlay: {
+      steps: [
+        'Check whether you need to count all dots or just one target colour.',
+        'Tap Flash Dots — they appear for less than half a second.',
+        'Endless climbs N after each exact hit and ends on your first miss.',
+      ],
+      escalation: 'High streaks shorten flash time down to 180 ms and add 2-colour & 3-colour filter decoys with mixed sizes.',
+      ranksNote: '🟦 Exact · 🟩 ±1 · 🟨 ±2 · 🟧 ±3–4',
+    },
+    iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <circle cx="12" cy="13" r="3.5" fill="currentColor"/>
+      <circle cx="27" cy="11" r="3.5" fill="currentColor"/>
+      <circle cx="20" cy="21" r="3.5" fill="currentColor"/>
+      <circle cx="11" cy="28" r="3.5" fill="currentColor"/>
+      <circle cx="28" cy="27" r="3.5" fill="currentColor"/>
+    </svg>`,
+  },
+  {
+    id: 'split-it',
+    name: 'Split It',
+    shortName: 'Split',
+    tagline: 'Eyeball ratios, angles, and √2 / √3 areas.',
+    instruction: 'Tap or drag directly on the canvas to hit the geometric target.',
+    colorToken: 'split',
+    pbUnit: '%',
+    higherIsBetter: false,
+    formatPb: (val) => (val === null || val === undefined ? '—' : `${val.toFixed(1)}%`),
+    howToPlay: {
+      steps: [
+        'For segments, tap the requested fraction (50%, 1/3, 2/5, Golden Ratio).',
+        'For angles, tap or drag from the baseline ray with zero tick marks.',
+        'For Area challenges, remember doubling area requires √2× side length.',
+      ],
+      escalation: 'Clean accuracy unlocks steeply tilted lines, obtuse angles, Double It (√2), Triple It (√3), and Circle 2× Area.',
+      ranksNote: '🟦 ≤1.0% · 🟩 ≤2.5% · 🟨 ≤5.0% · 🟧 ≤10.0%',
+    },
+    iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <path d="M6 20h28" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"/>
+      <path d="M6 15v10M34 15v10" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"/>
+      <path d="M20 9v22" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-dasharray="3 4"/>
+      <circle cx="20" cy="20" r="3.5" fill="currentColor"/>
+    </svg>`,
+  },
+  {
+    id: 'hold-the-hue',
+    name: 'Hold the Hue',
+    shortName: 'Hue',
+    tagline: 'Memorize colours and rebuild them from memory.',
+    instruction: 'Study the swatch before it vanishes, then match it.',
+    colorToken: 'hue',
+    pbUnit: 'ΔE',
+    higherIsBetter: false,
+    formatPb: (val) => (val === null || val === undefined ? '—' : `${val.toFixed(1)} ΔE`),
+    howToPlay: {
+      steps: [
+        'Memorize the colour swatch before the countdown bar finishes.',
+        'Tune Hue, Saturation, and Lightness sliders to match it.',
+        'In Sequence rounds, tap the swatches in exact left-to-right order.',
+      ],
+      escalation: 'Solving easily drops study time from 3.0s → 1.5s → 1.0s, adds muted shades, and expands to 3- & 4-colour sequences.',
+      ranksNote: '🟦 ≤3.0 ΔE · 🟩 ≤7.0 · 🟨 ≤14.0 · 🟧 ≤25.0',
+    },
+    iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <rect x="7" y="8" width="16" height="24" rx="5" fill="currentColor" opacity="0.35"/>
+      <rect x="17" y="8" width="16" height="24" rx="5" stroke="currentColor" stroke-width="2.75"/>
+    </svg>`,
+  },
+];
+
+export const BONUS_GAMES_META = [
+  {
+    id: 'blind-drop',
+    name: 'Blind Drop',
+    shortName: 'Drop',
+    isBonus: true,
+    tagline: 'Predict when a hidden ball hits the target.',
+    instruction: 'Watch the ball enter the tunnel, then tap when it hits the green line.',
+    colorToken: 'drop',
+    pbUnit: 'ms',
+    higherIsBetter: false,
+    formatPb: (val) => (val === null || val === undefined ? '—' : `±${Math.round(val)} ms`),
+    howToPlay: {
+      steps: [
+        'Press Launch Ball to watch it travel toward the black Blind Zone.',
+        'Keep tracking its speed or acceleration inside the hidden tunnel.',
+        'Tap the instant its center crosses the green target gate.',
+      ],
+      escalation: 'Accuracy shrinks the visible runway down to 25% and switches between linear, gravity acceleration, and friction drag.',
+      ranksNote: '🟦 ≤35ms · 🟩 ≤80ms · 🟨 ≤160ms · 🟧 ≤320ms',
+    },
+    iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <rect x="8" y="13" width="24" height="14" rx="5" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-width="2.5"/>
+      <circle cx="11" cy="8" r="3.5" fill="currentColor"/>
+      <path d="M8 33h24" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"/>
+      <circle cx="29" cy="33" r="2.5" fill="currentColor"/>
+    </svg>`,
+  },
+  {
+    id: 'balance-point',
+    name: 'Balance Point',
+    shortName: 'Balance',
+    isBonus: true,
+    tagline: 'Find the exact center of mass on a beam.',
+    instruction: 'Tap where the fulcrum balances all weights on the beam.',
+    colorToken: 'balance',
+    pbUnit: '%',
+    higherIsBetter: false,
+    formatPb: (val) => (val === null || val === undefined ? '—' : `${val.toFixed(1)}%`),
+    howToPlay: {
+      steps: [
+        'Check each block’s weight and how far it sits from the ends.',
+        'Heavier blocks and blocks farther out pull the balance point toward them.',
+        'Tap along the beam to place your fulcrum.',
+      ],
+      escalation: 'High streaks add up to 6 blocks, wider weight ratios, and Mystery Mass rounds where numbers are hidden.',
+      ranksNote: '🟦 ≤1.0% · 🟩 ≤2.5% · 🟨 ≤5.0% · 🟧 ≤10.0%',
+    },
+    iconSvg: `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <path d="M6 21h28" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <rect x="8" y="11" width="8" height="8" rx="2" fill="currentColor"/>
+      <rect x="25" y="14" width="6" height="5" rx="1.5" fill="currentColor" opacity="0.7"/>
+      <path d="M20 22l-5 10h10l-5-10Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+    </svg>`,
+  },
+];
+
+export const ALL_GAMES_META = [...GAMES_META, ...BONUS_GAMES_META];
+
+export function getGameMeta(gameId) {
+  return ALL_GAMES_META.find((g) => g.id === gameId);
+}
+
+/**
+ * Helper to create DOM elements concisely.
+ */
+export function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') {
+      node.className = v;
+    } else if (k === 'text') {
+      node.textContent = v;
+    } else if (k === 'html') {
+      node.innerHTML = v;
+    } else if (k.startsWith('on') && typeof v === 'function') {
+      node.addEventListener(k.slice(2).toLowerCase(), v);
+    } else if (k === 'dataset' && typeof v === 'object') {
+      for (const [dk, dv] of Object.entries(v)) {
+        node.dataset[dk] = dv;
+      }
+    } else {
+      node.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  for (const child of Array.isArray(children) ? children : [children]) {
+    if (child === null || child === undefined || child === false) continue;
+    if (typeof child === 'string' || typeof child === 'number') {
+      node.appendChild(document.createTextNode(String(child)));
+    } else {
+      node.appendChild(child);
+    }
+  }
+  return node;
+}
+
+/**
+ * Build the shared focused game shell.
+ */
+export function createGameShell({
+  container,
+  meta,
+  mode,
+  onModeChange,
+  onBack,
+  onShowInfo,
+}) {
+  container.innerHTML = '';
+
+  const root = el('div', {
+    class: `game-view accent-${meta.colorToken}`,
+  });
+
+  const backBtn = el('button', {
+    type: 'button',
+    class: 'btn btn-ghost btn-sm',
+    onClick: onBack,
+  }, [
+    el('span', { text: '←', 'aria-hidden': 'true' }),
+    el('span', { text: 'Arcade' }),
+  ]);
+
+  const classicBtn = el('button', {
+    type: 'button',
+    class: `seg-btn ${mode === 'classic' ? 'is-active' : ''}`,
+    text: 'Classic',
+    onClick: () => mode !== 'classic' && onModeChange('classic'),
+  });
+
+  const endlessBtn = el('button', {
+    type: 'button',
+    class: `seg-btn ${mode === 'endless' ? 'is-active' : ''}`,
+    text: 'Endless',
+    onClick: () => mode !== 'endless' && onModeChange('endless'),
+  });
+
+  const modeSwitch = el('div', { class: 'segmented', role: 'group', 'aria-label': 'Game Mode' }, [
+    classicBtn,
+    endlessBtn,
+  ]);
+
+  const infoBtn = onShowInfo
+    ? el('button', {
+        type: 'button',
+        class: 'icon-btn info-icon-btn',
+        'aria-label': `How to play ${meta.name}`,
+        title: `How to play ${meta.name}`,
+        text: '?',
+        onClick: () => onShowInfo(meta),
+      })
+    : null;
+
+  const roundBadge = el('span', { class: 'hud-pill', text: 'Round 1' });
+  const pbBadge = el('span', { class: 'hud-pill hud-pill-muted', text: 'PB: —' });
+  const streakBadge = el('span', { class: 'hud-pill hud-pill-warm', text: 'Streak: 0' });
+
+  const header = el('header', { class: 'game-topbar' }, [
+    el('div', { class: 'game-topbar-left', style: 'display:flex;align-items:center;gap:6px;' }, [backBtn, infoBtn]),
+    el('div', { class: 'game-topbar-center' }, [modeSwitch]),
+    el('div', { class: 'game-topbar-right' }, [roundBadge, pbBadge, streakBadge]),
+  ]);
+
+  const titleRow = el('div', { class: 'game-heading' }, [
+    el('div', { class: 'game-heading-icon', html: meta.iconSvg }),
+    el('div', { class: 'game-heading-text' }, [
+      el('h1', { class: 'game-title', text: meta.name }),
+      el('p', { class: 'game-instruction', text: meta.instruction }),
+    ]),
+  ]);
+
+  const subbar = el('div', { class: 'game-subbar' });
+  const stage = el('main', { class: 'game-stage' });
+
+  root.append(header, titleRow, subbar, stage);
+  container.appendChild(root);
+
+  return {
+    root,
+    stage,
+    subbar,
+    setInstruction(text) {
+      titleRow.querySelector('.game-instruction').textContent = text;
+    },
+    setHud({ roundText, pbText, streakText }) {
+      if (roundText !== undefined) roundBadge.textContent = roundText;
+      if (pbText !== undefined) pbBadge.textContent = `PB: ${pbText}`;
+      if (streakText !== undefined) streakBadge.textContent = `Streak: ${streakText}`;
+    },
+  };
+}
+
+/**
+ * Common Result Card rendered inside the game stage after every attempt.
+ */
+export function renderResultCard({
+  rank,
+  headline,
+  subline,
+  metrics = [], // [{ label, value, highlight? }]
+  isNewPb = false,
+  pbText = '',
+  runStreak = 0,
+  feedback = '',
+  visualEl = null,
+  primaryActionLabel = 'Next Round',
+  onPrimaryAction,
+  secondaryActionLabel = null,
+  onSecondaryAction = null,
+  shareText = null,
+  challengeUrl = null,
+  challengeResult = null, // { won: boolean, text: string }
+  onShareFallback = null,
+}) {
+  const rankBadge = el('div', { class: `rank-pill rank-${rank.tier}` }, [
+    el('span', { class: 'rank-emoji', text: rank.emoji, 'aria-hidden': 'true' }),
+    el('span', { text: rank.label }),
+  ]);
+
+  const badges = [rankBadge];
+  if (isNewPb) {
+    badges.push(el('span', { class: 'badge-pb', text: 'New Personal Best!' }));
+  } else if (pbText) {
+    badges.push(el('span', { class: 'badge-muted', text: `Best: ${pbText}` }));
+  }
+  if (runStreak > 0) {
+    badges.push(el('span', { class: 'badge-streak', text: `${runStreak} accurate in a row` }));
+  }
+
+  const challengeBanner = challengeResult
+    ? el('div', {
+        class: `challenge-outcome ${challengeResult.won ? 'is-win' : 'is-loss'}`,
+        text: challengeResult.text,
+      })
+    : null;
+
+  const metricsGrid = metrics.length
+    ? el('div', { class: 'result-metrics' }, metrics.map((m) =>
+        el('div', { class: `metric-box ${m.highlight ? 'is-highlight' : ''}` }, [
+          el('span', { class: 'metric-label', text: m.label }),
+          el('span', { class: 'metric-value', text: m.value }),
+        ])
+      ))
+    : null;
+
+  const actions = [];
+  const primaryBtn = el('button', {
+    type: 'button',
+    class: 'btn btn-primary btn-lg',
+    text: primaryActionLabel,
+    onClick: onPrimaryAction,
+  });
+  actions.push(primaryBtn);
+
+  if (secondaryActionLabel && onSecondaryAction) {
+    actions.push(el('button', {
+      type: 'button',
+      class: 'btn btn-secondary btn-lg',
+      text: secondaryActionLabel,
+      onClick: onSecondaryAction,
+    }));
+  }
+
+  if (shareText) {
+    const shareBtn = el('button', {
+      type: 'button',
+      class: 'btn btn-secondary btn-lg',
+      text: 'Share Result',
+    });
+    shareBtn.addEventListener('click', async () => {
+      const res = await copyShareText(shareText, { onFallback: onShareFallback });
+      if (res.ok) {
+        const orig = shareBtn.textContent;
+        shareBtn.textContent = 'Copied!';
+        setTimeout(() => { shareBtn.textContent = orig; }, 1800);
+      }
+    });
+    actions.push(shareBtn);
+  }
+
+  if (challengeUrl) {
+    const duelBtn = el('button', {
+      type: 'button',
+      class: 'btn btn-secondary btn-lg',
+      text: 'Challenge Friend',
+    });
+    duelBtn.addEventListener('click', async () => {
+      const res = await copyShareText(challengeUrl, { onFallback: onShareFallback });
+      if (res.ok) {
+        duelBtn.textContent = 'Challenge Link Copied!';
+        setTimeout(() => { duelBtn.textContent = 'Challenge Friend'; }, 2000);
+      }
+    });
+    actions.push(duelBtn);
+  }
+
+  const card = el('div', { class: 'result-card anim-pop' }, [
+    challengeBanner,
+    el('div', { class: 'result-badges' }, badges),
+    el('div', { class: 'result-headline', text: headline }),
+    subline ? el('p', { class: 'result-subline', text: subline }) : null,
+    metricsGrid,
+    visualEl ? el('div', { class: 'result-visual' }, [visualEl]) : null,
+    feedback ? el('p', { class: 'result-feedback', text: feedback }) : null,
+    el('div', { class: 'result-actions' }, actions),
+  ]);
+
+  // Tactile audio + celebratory confetti on great performances
+  queueMicrotask(() => {
+    if (isNewPb) playNewPbFanfare();
+    else playRankSound(rank.tier);
+    if (rank.tier === 'atomic' || isNewPb) {
+      launchConfetti(card.parentElement || card, { count: isNewPb ? 32 : 22 });
+    }
+  });
+
+  return card;
+}
+
+/**
+ * Common Daily Set Summary Card shown after completing all 5 Daily rounds.
+ */
+export function renderDailySummaryCard({
+  meta,
+  dayNumber,
+  emojis = [],
+  summaryStat,
+  roundRows = [], // [{ label, value, emoji }]
+  extraNote = '',
+  extraEl = null,
+  dailyStreak = 1,
+  shareText,
+  onShareFallback,
+  onPlayEndless,
+  onBackHome,
+}) {
+  const grid = el('div', { class: 'daily-emoji-grid', 'aria-label': 'Round accuracy grid' },
+    emojis.map((em) => el('span', { class: 'daily-emoji-cell', text: em }))
+  );
+
+  const rowsList = el('div', { class: 'daily-round-list' },
+    roundRows.map((r) =>
+      el('div', { class: 'daily-round-row' }, [
+        el('span', { class: 'daily-round-label', text: r.label }),
+        el('span', { class: 'daily-round-val' }, [
+          el('span', { text: r.value }),
+          el('span', { text: ` ${r.emoji}` }),
+        ]),
+      ])
+    )
+  );
+
+  const shareBtn = el('button', {
+    type: 'button',
+    class: 'btn btn-primary btn-lg',
+    text: 'Copy Share Card',
+  });
+  shareBtn.addEventListener('click', async () => {
+    const res = await copyShareText(shareText, { onFallback: onShareFallback });
+    if (res.ok) {
+      shareBtn.textContent = 'Copied to Clipboard!';
+      setTimeout(() => { shareBtn.textContent = 'Copy Share Card'; }, 2000);
+    }
+  });
+
+  const card = el('div', { class: 'result-card daily-summary-card anim-pop' }, [
+    el('span', { class: 'badge-pb', text: `Classic #${dayNumber} IST Complete` }),
+    el('h2', { class: 'result-headline', text: summaryStat }),
+    grid,
+    extraNote ? el('p', { class: 'result-subline', text: extraNote }) : null,
+    rowsList,
+    extraEl,
+    el('p', {
+      class: 'streak-calm-note',
+      text: `${meta.name} Classic streak: ${dailyStreak} ${dailyStreak === 1 ? 'day' : 'days'}. Next IST set drops at 00:00 IST.`,
+    }),
+    el('div', { class: 'result-actions' }, [
+      shareBtn,
+      el('button', {
+        type: 'button',
+        class: 'btn btn-secondary btn-lg',
+        text: 'Play Endless',
+        onClick: onPlayEndless,
+      }),
+      el('button', {
+        type: 'button',
+        class: 'btn btn-ghost btn-lg',
+        text: 'Back to Arcade',
+        onClick: onBackHome,
+      }),
+    ]),
+  ]);
+
+  queueMicrotask(() => {
+    playNewPbFanfare();
+    launchConfetti(card.parentElement || card, { count: 36 });
+  });
+
+  return card;
+}
+
+/**
+ * Reusable signed trend sparkline SVG (used in Feel the Time bias profile).
+ */
+export function createSignedSparklineSvg(values, { width = 320, height = 74, maxAbs = 25 } = {}) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('class', 'bias-sparkline');
+  svg.setAttribute('aria-label', 'Historical timing bias trend');
+
+  const padX = 10;
+  const padY = 10;
+  const midY = height / 2;
+  const usableW = width - padX * 2;
+  const usableH = (height - padY * 2) / 2;
+
+  // Center zero line
+  const zeroLine = document.createElementNS(ns, 'line');
+  zeroLine.setAttribute('x1', padX);
+  zeroLine.setAttribute('x2', width - padX);
+  zeroLine.setAttribute('y1', midY);
+  zeroLine.setAttribute('y2', midY);
+  zeroLine.setAttribute('stroke', 'currentColor');
+  zeroLine.setAttribute('stroke-opacity', '0.22');
+  zeroLine.setAttribute('stroke-dasharray', '4 4');
+  svg.appendChild(zeroLine);
+
+  if (!values || values.length === 0) return svg;
+
+  const clampedMax = Math.max(maxAbs, ...values.map((v) => Math.abs(v)), 5);
+  const pts = values.map((v, idx) => {
+    const x = values.length === 1 ? width / 2 : padX + (idx / (values.length - 1)) * usableW;
+    // Negative bias (fast) goes slightly above or below? Put fast (-) below, slow (+) above or vice versa; label clearly in UI.
+    const y = midY - Math.max(-1, Math.min(1, v / clampedMax)) * usableH;
+    return { x, y, v };
+  });
+
+  if (pts.length > 1) {
+    const path = document.createElementNS(ns, 'path');
+    const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'var(--accent)');
+    path.setAttribute('stroke-width', '2.5');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(path);
+  }
+
+  for (const p of pts) {
+    const dot = document.createElementNS(ns, 'circle');
+    dot.setAttribute('cx', p.x.toFixed(1));
+    dot.setAttribute('cy', p.y.toFixed(1));
+    dot.setAttribute('r', pts.length > 20 ? '2.5' : '3.5');
+    dot.setAttribute('fill', Math.abs(p.v) <= 2 ? 'var(--rank-swiss)' : 'var(--accent)');
+    svg.appendChild(dot);
+  }
+
+  return svg;
+}

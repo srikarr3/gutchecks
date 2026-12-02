@@ -1,0 +1,18 @@
+{
+  "name": "GUT CHECK — Mini Arcade",
+  "short_name": "GUT CHECK",
+  "description": "Five tiny games testing human intuition, timing, rhythm, perception, spatial estimation, and colour memory.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#3B6EF5",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
