@@ -6,7 +6,8 @@ import { playRankSound, playNewPbFanfare } from './audio.js';
 import { launchConfetti } from './celebrate.js';
 import { showToast } from './toast.js';
 import { buildAreaPair, renderShapeSvg } from './games/which-is-bigger.js';
-import { createChallengePayload, createChallengeUrl } from './challenge.js';
+import { createChallengePayload, createChallengeUrl, buildChallengeMessage, validatePlayerName } from './challenge.js';
+import { openNamePromptModal } from './invite.js';
 
 function svgEl(tag, attrs = {}) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -120,15 +121,6 @@ export function mountGutSprint({ container, challenge = null, onBackHome, onShar
         playRankSound('swiss');
       }
 
-      const challengeUrl = createChallengeUrl(createChallengePayload({
-        gameId: 'sprint',
-        seed: sprintSeed,
-        targetMetric: score,
-        higherIsBetter: true,
-        label: '60s Gut Sprint',
-        sender: loadState().settings.playerName,
-      }));
-
       const duelBanner = challenge
         ? el('div', {
             class: `challenge-outcome ${score >= challenge.targetMetric ? 'is-win' : 'is-loss'}`,
@@ -142,19 +134,54 @@ export function mountGutSprint({ container, challenge = null, onBackHome, onShar
         gameName: '60s Gut Sprint',
         mode: 'endless',
         emojis: [acc >= 80 ? '🟦' : (acc >= 60 ? '🟩' : '🟨')],
-        summary: `${score} pts • ${rounds} rounds (${acc}% accurate, ×${maxCombo} max combo)`,
+        rankLabel: `${score} pts`,
+        headline: `${rounds} rounds cleared`,
+        metrics: [
+          { label: 'Score', value: `${score} pts` },
+          { label: 'Accuracy', value: `${acc}%` },
+          { label: 'Max Combo', value: `×${maxCombo}` },
+        ],
+        streak: maxCombo,
       });
 
       const shareBtn = el('button', { type: 'button', class: 'btn btn-secondary btn-lg', text: 'Share Sprint' });
       shareBtn.addEventListener('click', async () => {
         const res = await copyShareText(shareText, { onFallback: onShareFallback });
-        if (res.ok) showToast('Sprint score copied!', { tone: 'success' });
+        if (res.ok) showToast('Sprint score card copied!', { tone: 'success' });
       });
 
       const duelBtn = el('button', { type: 'button', class: 'btn btn-secondary btn-lg', text: 'Challenge Friend' });
-      duelBtn.addEventListener('click', async () => {
-        const res = await copyShareText(challengeUrl, { onFallback: onShareFallback });
-        if (res.ok) showToast('Sprint duel link copied!', { tone: 'accent' });
+      const copySprintDuel = async (senderName) => {
+        const url = createChallengeUrl(createChallengePayload({
+          gameId: 'sprint',
+          seed: sprintSeed,
+          targetMetric: score,
+          higherIsBetter: true,
+          sender: senderName,
+        }));
+        const msg = buildChallengeMessage({
+          gameName: '60s Gut Sprint',
+          metricText: `${score} pts`,
+          url,
+          sender: senderName,
+        });
+        const res = await copyShareText(msg, { onFallback: onShareFallback });
+        if (res.ok) showToast(`Sprint challenge copied as ${senderName}!`, { tone: 'accent' });
+      };
+      duelBtn.addEventListener('click', () => {
+        const check = validatePlayerName(loadState().settings.playerName);
+        const modalRoot = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;
+        if (!check.valid && modalRoot) {
+          openNamePromptModal({
+            modalRoot,
+            title: 'Enter Your Name to Challenge',
+            subtitle: 'Your friend will see your name on the Sprint duel link.',
+            confirmLabel: 'Copy Challenge',
+            onConfirm: (cleaned) => { copySprintDuel(cleaned); },
+          });
+        } else {
+          copySprintDuel(check.valid ? check.cleaned : 'Player');
+        }
       });
 
       stage.innerHTML = '';

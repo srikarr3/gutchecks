@@ -5,7 +5,7 @@ import {
   renderDailySummaryCard,
   createAdaptiveTracker,
 } from '../engine.js';
-import { createDailyRng, createEntropyRng, getDayNumber, getIstDateKey } from '../random.js';
+import { createDailyRng, createSeededRng, createEntropyRng, getDayNumber, getIstDateKey } from '../random.js';
 import {
   loadState,
   updateGameElo,
@@ -14,6 +14,7 @@ import {
   getActiveStreakCount,
 } from '../storage.js';
 import { buildGameShareText } from '../share.js';
+import { createChallengePayload, createChallengeUrl, makeShortSeed } from '../challenge.js';
 
 const SPLIT_THRESHOLDS = [1.0, 2.5, 5.0, 10.0];
 const PHI_INV = (Math.sqrt(5) - 1) / 2; // ~0.618034
@@ -100,8 +101,8 @@ const SPLIT_CATEGORIES = [
   { id: 'areas', label: 'Area Scaling √' },
 ];
 
-function buildEndlessChallenge(roundIdx, tier = 1, category = 'auto') {
-  const rng = createEntropyRng();
+function buildEndlessChallenge(roundIdx, tier = 1, category = 'auto', fixedRng = null) {
+  const rng = fixedRng || createEntropyRng();
   const pools = {
     1: ['midpoint', 'thirds', 'circle-center'],
     2: ['two-fifths', 'golden', 'angle', 'bisector', 'circle-center'],
@@ -231,7 +232,7 @@ function clientToSvgPoint(svg, clientX, clientY) {
   };
 }
 
-export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onShareFallback }) {
+export function mountSplitIt({ shell, meta, mode, challenge = null, onSwitchMode, onBackHome, onShareFallback }) {
   const todayKey = getIstDateKey();
   const dayNumber = getDayNumber();
   const dailyChallenges = buildDailyChallenges(todayKey);
@@ -240,6 +241,7 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
   let roundIndex = 0;
   let selectedCategory = 'auto';
   let dailyResults = [];
+  let activeChallenge = challenge;
 
   const updateHud = () => {
     const state = loadState();
@@ -282,14 +284,19 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
     shell.subbar.innerHTML = '';
 
     const state = loadState();
-    if (mode === 'classic' && roundIndex === 0 && state.games[meta.id].dailyCompletions[todayKey]) {
+    if (mode === 'classic' && roundIndex === 0 && !activeChallenge && state.games[meta.id].dailyCompletions[todayKey]) {
       showDailySummary(state.games[meta.id].dailyCompletions[todayKey]);
       return;
     }
 
-    const ch = mode === 'classic' ? dailyChallenges[roundIndex] : buildEndlessChallenge(roundIndex, adaptive.tier, selectedCategory);
-    shell.setInstruction(ch.label);
-    if (mode === 'endless') {
+    const roundSeed = activeChallenge ? activeChallenge.seed : makeShortSeed(`sp-${Date.now()}-${Math.random()}`);
+    const ch = activeChallenge
+      ? buildEndlessChallenge(1, 2, 'auto', createSeededRng(roundSeed))
+      : (mode === 'classic' ? dailyChallenges[roundIndex] : buildEndlessChallenge(roundIndex, adaptive.tier, selectedCategory, createSeededRng(roundSeed)));
+    shell.setInstruction(activeChallenge
+      ? `Friend Duel vs ${activeChallenge.sender}: beat ${activeChallenge.targetMetric.toFixed(1)}% error!`
+      : ch.label);
+    if (mode === 'endless' && !activeChallenge) {
       shell.subbar.appendChild(el('div', { class: 'level-strip' }, SPLIT_CATEGORIES.map((cat) =>
         el('button', {
           type: 'button',
@@ -326,7 +333,7 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
       const fresh = loadState();
       const g = fresh.games[meta.id];
 
-      if (mode === 'classic') {
+      if (mode === 'classic' && !activeChallenge) {
         dailyResults.push({
           label: `Round ${roundIndex + 1} (${ch.type})`,
           value: `${errorPct.toFixed(1)}% error`,
@@ -335,7 +342,7 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
         });
       }
 
-      const isDailyLast = mode === 'classic' && roundIndex === 4;
+      const isDailyLast = mode === 'classic' && !activeChallenge && roundIndex === 4;
       if (isDailyLast) {
         const avgErr = dailyResults.reduce((s, r) => s + r.errorPct, 0) / 5;
         recordDailyCompletion(meta.id, {
@@ -355,9 +362,33 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
             gameName: meta.name,
             mode: 'endless',
             emojis: [rank.emoji],
-            summary: `${errorPct.toFixed(1)}% error (${ch.type})`,
+            rankLabel: rank.label,
+            headline,
+            metrics,
+            leagueText: `${adaptive.league.name} (${adaptive.skill})`,
+            streak: g.currentRunStreak,
           })
         : null;
+
+      const challengeUrl = mode === 'endless'
+        ? createChallengeUrl(createChallengePayload({
+            gameId: meta.id,
+            seed: roundSeed,
+            targetMetric: errorPct,
+            higherIsBetter: false,
+            sender: fresh.settings.playerName,
+          }))
+        : null;
+
+      const challengeResult = activeChallenge
+        ? {
+            won: errorPct <= activeChallenge.targetMetric,
+            text: errorPct <= activeChallenge.targetMetric
+              ? `You beat ${activeChallenge.sender}! (${errorPct.toFixed(1)}% vs ${activeChallenge.targetMetric.toFixed(1)}%)`
+              : `${activeChallenge.sender} wins (${errorPct.toFixed(1)}% vs ${activeChallenge.targetMetric.toFixed(1)}%)`,
+          }
+        : null;
+      activeChallenge = null;
 
       shell.stage.innerHTML = '';
       shell.stage.appendChild(renderResultCard({
@@ -380,6 +411,8 @@ export function mountSplitIt({ shell, meta, mode, onSwitchMode, onBackHome, onSh
           }
         },
         shareText,
+        challengeUrl,
+        challengeResult,
         onShareFallback,
       }));
     };

@@ -22,7 +22,8 @@ import {
 import { getIstDateKey, getDayNumber, getIstResetCountdown, createEntropyRng } from './random.js';
 import { buildDailyOverviewShareText, copyShareText } from './share.js';
 import { openCalibrationModal } from './calibration.js';
-import { parseChallengeHash, clearChallengeHash } from './challenge.js';
+import { parseChallengeHash, clearChallengeHash, validatePlayerName } from './challenge.js';
+import { openInviteModal } from './invite.js';
 import { showToast } from './toast.js';
 import { mountGutSprint } from './sprint.js';
 import { mountFeelTheTime } from './games/feel-the-time.js';
@@ -122,13 +123,22 @@ function openSettingsModal() {
   const nameInput = el('input', {
     type: 'text',
     class: 'name-input',
-    maxlength: '24',
-    placeholder: 'e.g. Alex',
+    maxlength: '18',
+    placeholder: 'e.g. Srikar',
     value: state.settings.playerName || '',
     'aria-label': 'Your display name for friend challenges',
   });
-  nameInput.addEventListener('input', () => {
-    updateState((s) => { s.settings.playerName = nameInput.value.trim(); });
+  nameInput.addEventListener('change', () => {
+    const check = validatePlayerName(nameInput.value);
+    if (check.valid) {
+      nameInput.value = check.cleaned;
+      updateState((s) => { s.settings.playerName = check.cleaned; });
+      showToast(`Saved name: ${check.cleaned}`, { tone: 'success', durationMs: 1600 });
+    } else if (!nameInput.value.trim()) {
+      updateState((s) => { s.settings.playerName = ''; });
+    } else {
+      showToast(check.error, { tone: 'warn', durationMs: 2600 });
+    }
   });
 
   const soundToggle = el('input', {
@@ -387,21 +397,18 @@ function renderHome() {
   const profile = computeGutProfile(state, todayKey);
   const incomingChallenge = parseChallengeHash();
 
-  const inviteUrl = `${window.location.origin}${window.location.pathname}`;
   const inviteBtn = el('button', {
     type: 'button',
     class: 'btn btn-secondary btn-md',
     text: 'Invite Friends',
-  });
-  inviteBtn.addEventListener('click', async () => {
-    const senderTag = state.settings.playerName ? `${state.settings.playerName} invites you: ` : '';
-    const msg = `${senderTag}How good is your gut feeling? Beat my ${profile.rating}/1000 Gut Rating across 8 tiny intuition games: ${inviteUrl}`;
-    const res = await copyShareText(msg, { onFallback: openShareFallbackModal });
-    if (res.ok) {
-      showToast('Invite link copied!', { tone: 'success' });
-      inviteBtn.textContent = 'Invite Copied!';
-      setTimeout(() => { inviteBtn.textContent = 'Invite Friends'; }, 2000);
-    }
+    onClick: () => openInviteModal({
+      modalRoot,
+      rating: profile.rating,
+      onShareFallback: openShareFallbackModal,
+      onUpdated: () => {
+        if (currentRoute.view === 'home') renderHome();
+      },
+    }),
   });
 
   const sprintBtn = el('button', {
@@ -428,7 +435,7 @@ function renderHome() {
         class: 'btn btn-primary btn-lg',
         text: 'Share 5/5 Classic',
         onClick: async () => {
-          const text = buildDailyOverviewShareText(loadState(), GAMES_META, todayKey);
+          const text = buildDailyOverviewShareText(loadState(), GAMES_META, todayKey, { rating: profile.rating });
           const res = await copyShareText(text, { onFallback: openShareFallbackModal });
           if (res.ok) {
             showToast('5/5 Classic card copied!', { tone: 'success' });

@@ -1949,6 +1949,33 @@ button {
   border-color: var(--accent);
 }
 
+.name-input-full {
+  width: 100%;
+  padding: 11px 14px;
+  font-size: 1rem;
+}
+
+.form-error {
+  min-height: 18px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--rank-sundial);
+}
+
+.invite-preview {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .drop-track {
   width: 100%;
   max-width: 520px;

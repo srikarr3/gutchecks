@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gutcheck-cache-v9';
+const CACHE_NAME = 'gutcheck-cache-v12';
 
 const APP_ASSETS = [
   './',
@@ -15,6 +15,7 @@ const APP_ASSETS = [
   './js/audio.js',
   './js/celebrate.js',
   './js/challenge.js',
+  './js/invite.js',
   './js/toast.js',
   './js/sprint.js',
   './js/games/feel-the-time.js',
@@ -29,7 +30,15 @@ const APP_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        APP_ASSETS.map((url) =>
+          fetch(new Request(url, { cache: 'no-cache' })).then((resp) => {
+            if (resp && resp.ok) return cache.put(url, resp);
+          }).catch(() => {})
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -52,9 +61,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first with cache fallback so updates apply immediately online while staying 100% offline-capable
+  // Network-first (revalidating HTTP cache) with offline Cache Storage fallback
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((resp) => {
         if (resp && resp.ok && resp.type === 'basic') {
           const copy = resp.clone();

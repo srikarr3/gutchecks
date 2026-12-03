@@ -1,26 +1,65 @@
 import { getDayNumber } from './random.js';
 
+export function getShareBaseUrl() {
+  if (typeof window !== 'undefined' && window.location && window.location.origin !== 'null') {
+    return `${window.location.origin}${window.location.pathname}`;
+  }
+  return 'https://srikarr3.github.io/gutchecks/';
+}
+
 export function buildGameShareText({
   gameName,
   mode,
   emojis = [],
+  rankLabel = '',
+  headline = '',
+  subline = '',
+  metrics = [],
+  rounds = [],
   summary = '',
   biasNote = '',
+  leagueText = '',
+  streak = 0,
   dayNumber = getDayNumber(),
+  url = getShareBaseUrl(),
 }) {
-  const parts = [];
-  if (mode === 'classic' || mode === 'daily') {
-    const grid = emojis.join('');
-    parts.push(`GUT CHECK #${dayNumber} IST | ${gameName} (Classic)${grid ? ' ' + grid : ''}`);
+  const isClassic = mode === 'classic' || mode === 'daily';
+  const grid = emojis.join('');
+  const lines = [];
+
+  if (isClassic) {
+    lines.push(`GUT CHECK #${dayNumber} IST — ${gameName} (Classic)`);
+    const summaryLine = [grid, summary || headline].filter(Boolean).join(' · ');
+    if (summaryLine) lines.push(summaryLine);
+    if (Array.isArray(rounds) && rounds.length > 0) {
+      for (const r of rounds) {
+        lines.push(`• ${r.label}: ${r.value} ${r.emoji || ''}`.trim());
+      }
+    }
   } else {
-    parts.push(`GUT CHECK | ${gameName} (Endless)${emojis.length ? ' ' + emojis.join('') : ''}`);
+    lines.push(`GUT CHECK — ${gameName} (Endless)`);
+    const rankPart = [grid, rankLabel].filter(Boolean).join(' ');
+    const topLine = [rankPart, headline || summary].filter(Boolean).join(' · ');
+    if (topLine) lines.push(topLine);
+    if (metrics && metrics.length > 0) {
+      lines.push(metrics.map((m) => `${m.label}: ${m.value}`).join(' · '));
+    } else if (subline) {
+      lines.push(subline);
+    }
   }
-  if (summary) parts.push(summary);
-  if (biasNote) parts.push(biasNote);
-  return parts.join(' | ');
+
+  if (biasNote) lines.push(biasNote);
+
+  const footerBits = [];
+  if (leagueText) footerBits.push(`League: ${leagueText}`);
+  if (streak > 0) footerBits.push(isClassic ? `Streak: ${streak}d` : `Run: ${streak}`);
+  footerBits.push(`Play: ${url}`);
+  lines.push(footerBits.join(' · '));
+
+  return lines.join('\n');
 }
 
-export function buildDailyOverviewShareText(state, gamesMeta, todayKey) {
+export function buildDailyOverviewShareText(state, gamesMeta, todayKey, { rating = null } = {}) {
   const dayNumber = getDayNumber();
   const lines = [`GUT CHECK #${dayNumber} IST — Classic Arcade`];
   for (const meta of gamesMeta) {
@@ -32,11 +71,31 @@ export function buildDailyOverviewShareText(state, gamesMeta, todayKey) {
       lines.push(`${meta.shortName}: ⬜⬜⬜⬜⬜`);
     }
   }
+  if (rating !== null) {
+    lines.push(`Gut Rating: ${rating} / 1000`);
+  }
+  lines.push(`Play: ${getShareBaseUrl()}`);
   return lines.join('\n');
 }
 
+export function buildInviteShareText({
+  senderName,
+  rating = 0,
+  target = 'arcade',
+  dayNumber = getDayNumber(),
+  url = getShareBaseUrl(),
+}) {
+  if (target === 'sprint') {
+    return `${senderName} challenged you to a 60s Gut Sprint on GUT CHECK!\nTest your speed & intuition in 60 seconds: ${url}#sprint`;
+  }
+  if (target === 'classic') {
+    return `${senderName} invited you to Today’s Classic #${dayNumber} IST on GUT CHECK!\nSame 5 seeded challenges for everyone: ${url}`;
+  }
+  const scoreNote = rating > 0 ? `Can you beat my ${rating}/1000 Gut Rating across 8 intuition games?` : 'Test your timing, vision, colour memory & physics in 2 mins!';
+  return `${senderName} invited you to GUT CHECK!\n${scoreNote}\nPlay here: ${url}`;
+}
+
 export async function copyShareText(text, { onFallback } = {}) {
-  // 1. Modern Clipboard API
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     try {
       await navigator.clipboard.writeText(text);
@@ -46,7 +105,6 @@ export async function copyShareText(text, { onFallback } = {}) {
     }
   }
 
-  // 2. Legacy textarea + execCommand fallback
   try {
     const ta = document.createElement('textarea');
     ta.value = text;
@@ -67,7 +125,6 @@ export async function copyShareText(text, { onFallback } = {}) {
     // Fall through to manual modal
   }
 
-  // 3. UI Modal fallback
   if (typeof onFallback === 'function') {
     onFallback(text);
   }

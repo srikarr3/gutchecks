@@ -1,7 +1,10 @@
-import { copyShareText } from './share.js';
+import { copyShareText, buildGameShareText, getShareBaseUrl } from './share.js';
 import { playRankSound, playNewPbFanfare } from './audio.js';
 import { launchConfetti } from './celebrate.js';
 import { showToast } from './toast.js';
+import { loadState } from './storage.js';
+import { validatePlayerName, parseChallengeHash, createChallengePayload, createChallengeUrl, buildChallengeMessage } from './challenge.js';
+import { openNamePromptModal } from './invite.js';
 
 export const RANKS = {
   ATOMIC: { index: 0, tier: 'atomic', label: 'Atomic', emoji: '🟦', accurate: true },
@@ -577,15 +580,24 @@ export function renderResultCard({
   }
 
   if (shareText) {
+    const richShareText = shareText.includes('\n')
+      ? shareText
+      : [
+          shareText.split(' | ')[0],
+          `${rank.emoji} ${rank.label} · ${headline}`,
+          metrics.length ? metrics.map((m) => `${m.label}: ${m.value}`).join(' · ') : subline,
+          runStreak > 0 ? `Accurate Streak: ${runStreak} · Play: ${getShareBaseUrl()}` : `Play: ${getShareBaseUrl()}`,
+        ].filter(Boolean).join('\n');
+
     const shareBtn = el('button', {
       type: 'button',
       class: 'btn btn-secondary btn-lg',
       text: 'Share Result',
     });
     shareBtn.addEventListener('click', async () => {
-      const res = await copyShareText(shareText, { onFallback: onShareFallback });
+      const res = await copyShareText(richShareText, { onFallback: onShareFallback });
       if (res.ok) {
-        showToast('Result copied to clipboard!', { tone: 'success' });
+        showToast('Result card copied!', { tone: 'success' });
         const orig = shareBtn.textContent;
         shareBtn.textContent = 'Copied!';
         setTimeout(() => { shareBtn.textContent = orig; }, 1800);
@@ -600,12 +612,40 @@ export function renderResultCard({
       class: 'btn btn-secondary btn-lg',
       text: 'Challenge Friend',
     });
-    duelBtn.addEventListener('click', async () => {
-      const res = await copyShareText(challengeUrl, { onFallback: onShareFallback });
+    const performChallengeCopy = async (senderName) => {
+      const hashIdx = challengeUrl.indexOf('#');
+      const parsed = hashIdx >= 0 ? parseChallengeHash(challengeUrl.slice(hashIdx)) : null;
+      const finalUrl = parsed
+        ? createChallengeUrl(createChallengePayload({ ...parsed, sender: senderName }))
+        : challengeUrl;
+      const gMeta = parsed ? getGameMeta(parsed.gameId) : null;
+      const msg = buildChallengeMessage({
+        gameName: gMeta ? gMeta.name : 'GUT CHECK',
+        metricText: headline,
+        url: finalUrl,
+        sender: senderName,
+      });
+      const res = await copyShareText(msg, { onFallback: onShareFallback });
       if (res.ok) {
-        showToast('Challenge link copied!', { tone: 'accent' });
-        duelBtn.textContent = 'Challenge Link Copied!';
+        showToast(`Challenge link copied as ${senderName}!`, { tone: 'accent' });
+        duelBtn.textContent = 'Challenge Copied!';
         setTimeout(() => { duelBtn.textContent = 'Challenge Friend'; }, 2000);
+      }
+    };
+    duelBtn.addEventListener('click', () => {
+      const curName = loadState().settings.playerName;
+      const check = validatePlayerName(curName);
+      const modalRoot = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;
+      if (!check.valid && modalRoot) {
+        openNamePromptModal({
+          modalRoot,
+          title: 'Enter Your Name to Challenge',
+          subtitle: 'Your friend will see your name on the short duel link.',
+          confirmLabel: 'Copy Challenge',
+          onConfirm: (cleaned) => { performChallengeCopy(cleaned); },
+        });
+      } else {
+        performChallengeCopy(check.valid ? check.cleaned : 'Player');
       }
     });
     actions.push(duelBtn);
@@ -670,15 +710,28 @@ export function renderDailySummaryCard({
     )
   );
 
+  const finalShareText = (shareText && shareText.includes('\n'))
+    ? shareText
+    : buildGameShareText({
+        gameName: meta.name,
+        mode: 'classic',
+        emojis,
+        summary: summaryStat,
+        rounds: roundRows,
+        biasNote: extraNote,
+        streak: dailyStreak,
+        dayNumber,
+      });
+
   const shareBtn = el('button', {
     type: 'button',
     class: 'btn btn-primary btn-lg',
     text: 'Copy Share Card',
   });
   shareBtn.addEventListener('click', async () => {
-    const res = await copyShareText(shareText, { onFallback: onShareFallback });
+    const res = await copyShareText(finalShareText, { onFallback: onShareFallback });
     if (res.ok) {
-      showToast('Score card copied!', { tone: 'success' });
+      showToast('Classic score card copied!', { tone: 'success' });
       shareBtn.textContent = 'Copied to Clipboard!';
       setTimeout(() => { shareBtn.textContent = 'Copy Share Card'; }, 2000);
     }
