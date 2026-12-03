@@ -23,7 +23,7 @@ import { getIstDateKey, getDayNumber, getIstResetCountdown, createEntropyRng } f
 import { buildDailyOverviewShareText, copyShareText } from './share.js';
 import { openCalibrationModal } from './calibration.js';
 import { parseChallengeHash, clearChallengeHash, validatePlayerName } from './challenge.js';
-import { openInviteModal } from './invite.js';
+import { openInviteModal, openNamePromptModal } from './invite.js';
 import { showToast } from './toast.js';
 import { mountGutSprint } from './sprint.js';
 import { mountFeelTheTime } from './games/feel-the-time.js';
@@ -518,7 +518,7 @@ function renderHome() {
   const dailyBanner = el('section', { class: 'daily-banner compact', 'aria-label': "Today's Classic Challenge" }, [
     el('div', {}, [
       el('div', { class: 'daily-banner-top' }, [
-        el('span', { class: 'pill pill-accent', text: `Today’s Classic • ${daily.completedCount} / 5 Done` }),
+        el('span', { class: 'pill pill-accent', text: `Today’s Daily Classic • ${daily.completedCount} / 5 Done` }),
         el('span', { class: 'setting-desc', text: overallStreak > 0 ? `${overallStreak}-day streak` : 'Same IST seed worldwide' }),
       ]),
       el('div', { class: 'daily-dots-strip' }, dailySlots),
@@ -605,10 +605,27 @@ function renderHome() {
               class: 'btn btn-primary btn-lg',
               text: 'Accept Duel',
               onClick: () => {
-                clearChallengeHash();
-                showToast(`Duel vs ${incomingChallenge.sender} accepted!`, { tone: 'accent' });
-                if (isSprintDuel) openSprint(incomingChallenge);
-                else openGame(cMeta.id, 'endless', incomingChallenge, { quietToast: true });
+                const startDuelWithOpponent = (oppName) => {
+                  const activeDuel = { ...incomingChallenge, opponent: oppName };
+                  clearChallengeHash();
+                  showToast(`${oppName} vs ${incomingChallenge.sender} — duel started!`, { tone: 'accent' });
+                  if (isSprintDuel) openSprint(activeDuel);
+                  else openGame(cMeta.id, 'endless', activeDuel, { quietToast: true });
+                };
+
+                const savedCheck = validatePlayerName(loadState().settings.playerName);
+                const sameAsSender = savedCheck.valid
+                  && savedCheck.cleaned.toLowerCase() === incomingChallenge.sender.toLowerCase();
+                openNamePromptModal({
+                  modalRoot,
+                  title: 'Enter Your Name for This Duel',
+                  subtitle: `Vs ${incomingChallenge.sender}. Your name appears on the result card to show who beat whom.`,
+                  confirmLabel: 'Start Duel',
+                  initialValue: savedCheck.valid && !sameAsSender ? savedCheck.cleaned : '',
+                  placeholder: `Your name (distinct from ${incomingChallenge.sender})`,
+                  disallowName: incomingChallenge.sender,
+                  onConfirm: startDuelWithOpponent,
+                });
               },
             }),
             el('button', {
@@ -724,7 +741,7 @@ function renderHome() {
     dailyBanner,
     el('div', { class: 'section-header' }, [
       el('h2', { class: 'section-title', text: 'The Five Core Games' }),
-      el('span', { class: 'section-note', text: 'Classic = 5 IST-seeded rounds • Endless = adapts to your skill' }),
+      el('span', { class: 'section-note', text: 'Classic = 5 Daily IST-seeded rounds • Endless = adapts to your skill' }),
     ]),
     el('section', { class: 'games-grid' }, cards),
     el('div', { class: 'section-header' }, [

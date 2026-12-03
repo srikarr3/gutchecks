@@ -86,6 +86,21 @@ export function buildChallengeMessage({ gameName, metricText, url, sender }) {
   return `${who} challenged you in ${gameName}${stat} on GUT CHECK!\nPlay the exact same round: ${url}`;
 }
 
+/**
+ * Formats a named duel verdict showing who beat whom and both players' scores.
+ */
+export function resolveChallengeResult(challenge, won, myScoreText, targetScoreText) {
+  if (!challenge) return null;
+  const sender = validatePlayerName(challenge.sender).cleaned || challenge.sender || 'Challenger';
+  const oppCheck = validatePlayerName(challenge.opponent);
+  const opponent = oppCheck.valid ? oppCheck.cleaned : 'You';
+  const scoreSummary = `(${opponent}: ${myScoreText} vs ${sender}: ${targetScoreText})`;
+  const text = won
+    ? `${opponent} beat ${sender}! ${scoreSummary}`
+    : `${sender} beat ${opponent}! ${scoreSummary}`;
+  return { won: Boolean(won), opponent, sender, text };
+}
+
 export function parseChallengeHash(hashStr = typeof window !== 'undefined' ? window.location.hash : '') {
   if (!hashStr) return null;
 

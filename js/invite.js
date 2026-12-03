@@ -9,18 +9,22 @@ export function openNamePromptModal({
   title = 'Enter Your Name',
   subtitle = 'Used on your challenge links and friend invites.',
   confirmLabel = 'Save & Continue',
+  initialValue = undefined,
+  placeholder = 'e.g. Srikar',
+  disallowName = '',
   onConfirm,
 }) {
   modalRoot.innerHTML = '';
   const state = loadState();
   const close = () => { modalRoot.innerHTML = ''; };
+  const startVal = initialValue !== undefined ? initialValue : (state.settings.playerName || '');
 
   const input = el('input', {
     type: 'text',
     class: 'name-input name-input-full',
     maxlength: '18',
-    placeholder: 'e.g. Srikar',
-    value: state.settings.playerName || '',
+    placeholder,
+    value: startVal,
     autocomplete: 'nickname',
     'aria-label': 'Your name',
   });
@@ -39,8 +43,19 @@ export function openNamePromptModal({
     text: confirmLabel,
   });
 
+  const checkDistinct = (res) => {
+    if (res.valid && disallowName && res.cleaned.toLowerCase() === disallowName.trim().toLowerCase()) {
+      return {
+        valid: false,
+        cleaned: res.cleaned,
+        error: `Pick a distinct name from ${disallowName} (e.g. ${res.cleaned} 2).`,
+      };
+    }
+    return res;
+  };
+
   const validateLive = () => {
-    const res = validatePlayerName(input.value);
+    const res = checkDistinct(validatePlayerName(input.value));
     if (!input.value.trim()) {
       errorEl.textContent = '';
       return res;
@@ -52,7 +67,7 @@ export function openNamePromptModal({
   input.addEventListener('input', validateLive);
 
   const handleConfirm = () => {
-    const res = validatePlayerName(input.value);
+    const res = checkDistinct(validatePlayerName(input.value));
     if (!res.valid) {
       errorEl.textContent = res.error;
       input.focus();

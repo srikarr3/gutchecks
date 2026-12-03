@@ -6,7 +6,7 @@ import { playRankSound, playNewPbFanfare } from './audio.js';
 import { launchConfetti } from './celebrate.js';
 import { showToast } from './toast.js';
 import { buildAreaPair, renderShapeSvg } from './games/which-is-bigger.js';
-import { createChallengePayload, createChallengeUrl, buildChallengeMessage, validatePlayerName } from './challenge.js';
+import { createChallengePayload, createChallengeUrl, buildChallengeMessage, resolveChallengeResult, validatePlayerName } from './challenge.js';
 import { openNamePromptModal } from './invite.js';
 
 function svgEl(tag, attrs = {}) {
@@ -121,16 +121,20 @@ export function mountGutSprint({ container, challenge = null, onBackHome, onShar
         playRankSound('swiss');
       }
 
-      const duelBanner = challenge
+      const duelResult = resolveChallengeResult(
+        challenge,
+        score >= (challenge?.targetMetric ?? Infinity),
+        `${score} pts`,
+        `${Math.round(challenge?.targetMetric ?? 0)} pts`
+      );
+      const duelBanner = duelResult
         ? el('div', {
-            class: `challenge-outcome ${score >= challenge.targetMetric ? 'is-win' : 'is-loss'}`,
-            text: score >= challenge.targetMetric
-              ? `You beat ${challenge.sender}! (${score} vs ${Math.round(challenge.targetMetric)} pts)`
-              : `${challenge.sender} wins (${score} vs ${Math.round(challenge.targetMetric)} pts)`,
+            class: `challenge-outcome ${duelResult.won ? 'is-win' : 'is-loss'}`,
+            text: duelResult.text,
           })
         : null;
 
-      const shareText = buildGameShareText({
+      const baseSprintShare = buildGameShareText({
         gameName: '60s Gut Sprint',
         mode: 'endless',
         emojis: [acc >= 80 ? '🟦' : (acc >= 60 ? '🟩' : '🟨')],
@@ -143,6 +147,13 @@ export function mountGutSprint({ container, challenge = null, onBackHome, onShar
         ],
         streak: maxCombo,
       });
+      const shareText = duelResult
+        ? (() => {
+            const lines = baseSprintShare.split('\n');
+            lines.splice(Math.min(2, lines.length), 0, `⚔️ ${duelResult.text}`);
+            return lines.join('\n');
+          })()
+        : baseSprintShare;
 
       const shareBtn = el('button', { type: 'button', class: 'btn btn-secondary btn-lg', text: 'Share Sprint' });
       shareBtn.addEventListener('click', async () => {

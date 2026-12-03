@@ -15,7 +15,7 @@ import {
   getActiveStreakCount,
 } from '../storage.js';
 import { buildGameShareText } from '../share.js';
-import { createChallengePayload, createChallengeUrl } from '../challenge.js';
+import { createChallengePayload, createChallengeUrl, resolveChallengeResult } from '../challenge.js';
 
 const DROP_THRESHOLDS = [35, 80, 160, 320];
 
@@ -294,14 +294,12 @@ export function mountBlindDrop({ shell, meta, mode, challenge = null, onSwitchMo
         sender: fresh.settings.playerName,
       }));
 
-      const challengeResult = activeChallenge
-        ? {
-            won: absErrMs <= activeChallenge.targetMetric,
-            text: absErrMs <= activeChallenge.targetMetric
-              ? `You beat ${activeChallenge.sender}! (±${Math.round(absErrMs)} ms vs ±${Math.round(activeChallenge.targetMetric)} ms)`
-              : `${activeChallenge.sender} wins (±${Math.round(absErrMs)} ms vs ±${Math.round(activeChallenge.targetMetric)} ms)`,
-          }
-        : null;
+      const challengeResult = resolveChallengeResult(
+        activeChallenge,
+        absErrMs <= (activeChallenge?.targetMetric ?? -1),
+        `±${Math.round(absErrMs)} ms`,
+        `±${Math.round(activeChallenge?.targetMetric ?? 0)} ms`
+      );
       activeChallenge = null;
 
       const shareText = mode === 'endless'

@@ -580,7 +580,7 @@ export function renderResultCard({
   }
 
   if (shareText) {
-    const richShareText = shareText.includes('\n')
+    const baseShareText = shareText.includes('\n')
       ? shareText
       : [
           shareText.split(' | ')[0],
@@ -588,6 +588,14 @@ export function renderResultCard({
           metrics.length ? metrics.map((m) => `${m.label}: ${m.value}`).join(' · ') : subline,
           runStreak > 0 ? `Accurate Streak: ${runStreak} · Play: ${getShareBaseUrl()}` : `Play: ${getShareBaseUrl()}`,
         ].filter(Boolean).join('\n');
+
+    const richShareText = challengeResult?.text
+      ? (() => {
+          const lines = baseShareText.split('\n');
+          lines.splice(Math.min(2, lines.length), 0, `⚔️ ${challengeResult.text}`);
+          return lines.join('\n');
+        })()
+      : baseShareText;
 
     const shareBtn = el('button', {
       type: 'button',

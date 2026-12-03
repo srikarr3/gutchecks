@@ -15,7 +15,7 @@ import {
   getActiveStreakCount,
 } from '../storage.js';
 import { buildGameShareText } from '../share.js';
-import { createChallengePayload, createChallengeUrl } from '../challenge.js';
+import { createChallengePayload, createChallengeUrl, resolveChallengeResult } from '../challenge.js';
 
 const BIGGER_THRESHOLDS = [650, 1100, 1700, 2600];
 const BASIC_SHAPES = ['circle', 'square', 'triangle', 'rect', 'diamond'];
@@ -327,14 +327,12 @@ export function mountWhichIsBigger({ shell, meta, mode, challenge = null, onSwit
         sender: fresh.settings.playerName,
       }));
 
-      const challengeResult = activeChallenge
-        ? {
-            won: isCorrect && reactionMs <= activeChallenge.targetMetric,
-            text: isCorrect && reactionMs <= activeChallenge.targetMetric
-              ? `You beat ${activeChallenge.sender}! (${Math.round(reactionMs)} ms vs ${Math.round(activeChallenge.targetMetric)} ms)`
-              : `${activeChallenge.sender} wins (${isCorrect ? `${Math.round(reactionMs)} ms` : 'wrong pick'} vs ${Math.round(activeChallenge.targetMetric)} ms)`,
-          }
-        : null;
+      const challengeResult = resolveChallengeResult(
+        activeChallenge,
+        isCorrect && reactionMs <= (activeChallenge?.targetMetric ?? -1),
+        isCorrect ? `${Math.round(reactionMs)} ms` : 'wrong pick',
+        `${Math.round(activeChallenge?.targetMetric ?? 0)} ms`
+      );
       activeChallenge = null;
 
       const shareText = mode === 'endless'

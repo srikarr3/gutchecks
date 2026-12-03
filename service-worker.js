@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gutcheck-cache-v12';
+const CACHE_NAME = 'gutcheck-cache-v13';
 
 const APP_ASSETS = [
   './',

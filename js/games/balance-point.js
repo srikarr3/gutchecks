@@ -14,7 +14,7 @@ import {
   getActiveStreakCount,
 } from '../storage.js';
 import { buildGameShareText } from '../share.js';
-import { createChallengePayload, createChallengeUrl } from '../challenge.js';
+import { createChallengePayload, createChallengeUrl, resolveChallengeResult } from '../challenge.js';
 
 const BALANCE_THRESHOLDS = [1.0, 2.5, 5.0, 10.0];
 const BEAM_LEFT = 45;
@@ -332,14 +332,12 @@ export function mountBalancePoint({ shell, meta, mode, challenge = null, onSwitc
         sender: fresh.settings.playerName,
       }));
 
-      const challengeResult = activeChallenge
-        ? {
-            won: errorPct <= activeChallenge.targetMetric,
-            text: errorPct <= activeChallenge.targetMetric
-              ? `You beat ${activeChallenge.sender}! (${errorPct.toFixed(1)}% vs ${activeChallenge.targetMetric.toFixed(1)}%)`
-              : `${activeChallenge.sender} wins (${errorPct.toFixed(1)}% vs ${activeChallenge.targetMetric.toFixed(1)}%)`,
-          }
-        : null;
+      const challengeResult = resolveChallengeResult(
+        activeChallenge,
+        errorPct <= (activeChallenge?.targetMetric ?? -1),
+        `${errorPct.toFixed(1)}%`,
+        `${(activeChallenge?.targetMetric ?? 0).toFixed(1)}%`
+      );
       activeChallenge = null;
 
       const shareText = mode === 'endless'

@@ -21,7 +21,7 @@ import {
   getActiveStreakCount,
 } from '../storage.js';
 import { buildGameShareText } from '../share.js';
-import { createChallengePayload, createChallengeUrl } from '../challenge.js';
+import { createChallengePayload, createChallengeUrl, resolveChallengeResult } from '../challenge.js';
 
 const TIME_THRESHOLDS = [50, 150, 400, 1000];
 
@@ -431,14 +431,12 @@ export function mountFeelTheTime({ shell, meta, mode, challenge = null, onSwitch
           }))
         : null;
 
-      const challengeResult = activeChallenge
-        ? {
-            won: absErrorMs <= activeChallenge.targetMetric,
-            text: absErrorMs <= activeChallenge.targetMetric
-              ? `You beat ${activeChallenge.sender}! (±${Math.round(absErrorMs)} ms vs ±${Math.round(activeChallenge.targetMetric)} ms)`
-              : `${activeChallenge.sender} wins this duel (±${Math.round(absErrorMs)} ms vs ±${Math.round(activeChallenge.targetMetric)} ms)`,
-          }
-        : null;
+      const challengeResult = resolveChallengeResult(
+        activeChallenge,
+        absErrorMs <= (activeChallenge?.targetMetric ?? -1),
+        `±${Math.round(absErrorMs)} ms`,
+        `±${Math.round(activeChallenge?.targetMetric ?? 0)} ms`
+      );
       activeChallenge = null;
 
       shell.stage.innerHTML = '';
